@@ -724,12 +724,9 @@
       <section id="viewStoreSearch" class="hidden flex flex-col gap-4 bg-surface-1 border border-border-subtle rounded-xl p-4 sm:p-5 shadow-sm">
         <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"><div><h2 class="text-base font-bold text-text-primary">Pencarian Toko</h2><p class="mt-1 text-xs text-text-muted">Pilih satu toko untuk melihat riwayat invoice dan status reward dari data yang dapat Anda akses.</p></div><div id="storeSearchExportActions" class="hidden flex-wrap gap-2"><button type="button" data-directory-export="csv" class="min-h-11 px-3 rounded-lg border border-border-subtle bg-surface-2 text-xs font-semibold text-text-primary hover:border-accent/60">Ekspor CSV</button></div></div>
         <label class="flex flex-col gap-1 text-[10px] text-text-muted">Cari ID, nama toko, atau Sales<input id="storeSearchInput" type="search" class="min-h-[44px] px-3 rounded-lg bg-surface-2 border border-border-subtle text-xs text-text-primary" placeholder="ID toko/invoice, nama toko, Sales" autocomplete="off"></label>
-        <div class="store-search-filters grid grid-cols-2 xl:grid-cols-5 gap-2 rounded-lg border border-border-subtle bg-surface-2/50 p-3">
-          <label class="min-w-0 flex flex-col gap-1 text-[10px] text-text-muted">Sales<select id="storeSearchSalesFilter" class="w-full min-w-0 min-h-[44px] px-2 sm:px-3 rounded-lg bg-surface-2 border border-border-subtle text-xs text-text-primary"><option value="all">Semua Sales</option></select></label>
-          <label class="col-span-2 xl:col-span-1 min-h-[44px] flex items-center gap-2 px-3 rounded-lg border border-border-subtle bg-surface-2 text-xs text-text-secondary"><input id="storeSearchFollowDashboard" type="checkbox" class="accent-[var(--accent)]" checked>Ikuti tanggal dashboard</label>
-          <label class="min-w-0 flex flex-col gap-1 text-[10px] text-text-muted">Dari tanggal<input id="storeSearchStartDate" type="date" class="w-full min-w-0 min-h-[44px] px-2 rounded-lg bg-surface-2 border border-border-subtle text-xs text-text-primary disabled:opacity-50" disabled></label>
-          <label class="min-w-0 flex flex-col gap-1 text-[10px] text-text-muted">Sampai tanggal<input id="storeSearchEndDate" type="date" class="w-full min-w-0 min-h-[44px] px-2 rounded-lg bg-surface-2 border border-border-subtle text-xs text-text-primary disabled:opacity-50" disabled></label>
-          <button id="storeSearchReset" type="button" class="col-span-2 xl:col-span-5 min-h-[44px] px-3 rounded-lg border border-border-default bg-surface-2 text-xs font-semibold text-text-secondary hover:text-accent hover:border-accent transition-colors xl:justify-self-end">Reset Filter</button>
+        <div class="store-search-filters flex flex-col gap-2 rounded-lg border border-border-subtle bg-surface-2/50 p-3 sm:flex-row sm:items-end sm:justify-between">
+          <label class="flex w-full min-w-0 flex-col gap-1 text-[10px] text-text-muted sm:max-w-xs">Sales<select id="storeSearchSalesFilter" class="min-h-[44px] w-full min-w-0 rounded-lg border border-border-subtle bg-surface-2 px-2 text-xs text-text-primary sm:px-3"><option value="all">Semua Sales</option></select></label>
+          <button id="storeSearchReset" type="button" class="min-h-[44px] w-full rounded-lg border border-border-default bg-surface-2 px-3 text-xs font-semibold text-text-secondary transition-colors hover:border-accent hover:text-accent sm:w-auto">Reset Filter</button>
         </div>
         <p id="storeSearchSummary" class="text-xs text-text-muted" aria-live="polite"></p>
         <div class="hidden xl:block overflow-x-auto rounded-lg border border-border-subtle">
@@ -1436,24 +1433,6 @@
         document.body.classList.remove('overflow-hidden');
         if (storeSearchReturnFocus && document.contains(storeSearchReturnFocus)) storeSearchReturnFocus.focus();
       }
-      function getIndependentPageRange(prefix) {
-        var context = FADE_ENGINE.resolvePeriod(currentPeriod, currentMode, '2026-11-22', customStartDate, customEndDate);
-        var follow = document.getElementById(prefix + 'FollowDashboard');
-        var start = document.getElementById(prefix + 'StartDate');
-        var end = document.getElementById(prefix + 'EndDate');
-        if (follow && follow.checked) {
-          if (start) start.value = context.dari;
-          if (end) end.value = context.sampai;
-          return { start: context.dari, end: context.sampai, asOf: context.asOf };
-        }
-        var from = start && start.value || context.dari;
-        var to = end && end.value || context.sampai;
-        if (from > to) { var swap = from; from = to; to = swap; }
-        if (start) start.value = from;
-        if (end) end.value = to;
-        return { start: from, end: to, asOf: context.asOf };
-      }
-
       function pageInvoiceStatusMatches(invoice, status, asOf) {
         if (status === 'all') return true;
         var state = FADE_ENGINE.evaluateInvoiceState(invoice, asOf);
@@ -1470,7 +1449,7 @@
         else selectedName = selectedStoreSearchName;
         var accessible = FADE_ENGINE.filterByScope(FADE_STORE.getInvoices(), session.role, session.salesName, 'all');
         var salesFilter = document.getElementById('storeSearchSalesFilter');
-        var range = getIndependentPageRange('storeSearch');
+        var asOf = FADE_ENGINE.resolvePeriod(currentPeriod, currentMode, '2026-11-22', customStartDate, customEndDate).asOf;
         if (session.role === 'admin' || session.role === 'sales_manager') {
           var salesOptions = Array.from(new Set(accessible.map(FADE_ENGINE.getCurrentSalesName).filter(Boolean))).sort(function (a, b) { return a.localeCompare(b, 'id'); });
           if (salesFilter && salesFilter.options.length <= 1) salesOptions.forEach(function (name) { var option = document.createElement('option'); option.value = name; option.textContent = name; salesFilter.appendChild(option); });
@@ -1478,10 +1457,8 @@
         var selectedSales = salesFilter ? salesFilter.value : 'all';
         accessible = accessible.filter(function (inv) {
           var salesName = FADE_ENGINE.getCurrentSalesName(inv);
-          var date = inv.invoice_date || inv.date || '';
-          return (selectedSales === 'all' || salesName === selectedSales) && date >= range.start && date <= range.end;
+          return selectedSales === 'all' || salesName === selectedSales;
         });
-        var historicalAccessible = FADE_ENGINE.filterByScope(FADE_STORE.getInvoices(), session.role, session.salesName, selectedSales);
         function storeIdentity(invoice) {
           var name = String(invoice.store_name || invoice.storeName || '').trim();
           var id = String(invoice.store_id || invoice.storeId || '').trim();
@@ -1534,7 +1511,7 @@
           return;
         }
         selectedStoreSearchId = selectedStore.id;
-        var storeInvoices = historicalAccessible.filter(function (inv) { return storeIdentity(inv).key === selectedStore.key; }).sort(function (a, b) { return String(b.invoice_date || b.date || '').localeCompare(String(a.invoice_date || a.date || '')); });
+        var storeInvoices = accessible.filter(function (inv) { return storeIdentity(inv).key === selectedStore.key; }).sort(function (a, b) { return String(b.invoice_date || b.date || '').localeCompare(String(a.invoice_date || a.date || '')); });
         var monthly = {};
         storeInvoices.forEach(function (inv) {
           var month = String(inv.invoice_date || inv.date || '').slice(0, 7) || 'Tidak diketahui';
@@ -1554,12 +1531,12 @@
         }).join('');
         var invoiceRows = storeInvoices.map(function (inv) {
           var id = inv.invoice_id || inv.id;
-          var state = FADE_ENGINE.evaluateInvoiceState(inv, range.asOf);
+          var state = FADE_ENGINE.evaluateInvoiceState(inv, asOf);
           return '<tr><td class="p-2.5 font-mono text-text-primary">' + esc(id) + '</td><td class="p-2.5">' + esc(inv.invoice_date || inv.date || '-') + '</td><td class="p-2.5">' + esc(formatPaymentDate(inv.last_payment_date || inv.lastPaymentDate)) + '</td><td class="p-2.5 text-right">Rp ' + state.revenue.toLocaleString('id-ID') + '</td><td class="p-2.5">' + esc(state.status) + '</td><td class="p-2.5 text-right"><button type="button" data-store-invoice="' + esc(id) + '" class="text-accent font-semibold hover:underline">Detail</button></td></tr>';
         }).join('');
         var invoiceCards = storeInvoices.map(function (inv) {
           var id = inv.invoice_id || inv.id;
-          var state = FADE_ENGINE.evaluateInvoiceState(inv, range.asOf);
+          var state = FADE_ENGINE.evaluateInvoiceState(inv, asOf);
           var paymentDate = inv.last_payment_date || inv.lastPaymentDate || '';
           return '<article class="p-3 rounded-lg border border-border-subtle bg-surface-1"><div class="flex items-start justify-between gap-2"><strong class="font-mono text-[10px] text-text-primary break-all">' + esc(id) + '</strong><span class="text-[10px] text-text-muted">' + esc(state.status) + '</span></div><p class="mt-1 text-[10px] text-text-muted">Terbit ' + esc(inv.invoice_date || inv.date || '-') + '</p><p class="text-[10px] text-text-muted">Bayar ' + esc(formatPaymentDate(paymentDate)) + '</p><div class="mt-2 flex items-center justify-between gap-2"><strong class="text-xs text-text-primary">Rp ' + state.revenue.toLocaleString('id-ID') + '</strong><button type="button" data-store-invoice="' + esc(id) + '" class="min-h-10 px-3 rounded-lg border border-border-subtle text-[11px] font-semibold text-accent">Detail</button></div></article>';
         }).join('');
@@ -4274,18 +4251,9 @@
       });
       document.getElementById('storeSearchInput').addEventListener('input', function () { renderStoreSearch(selectedStoreSearchName); });
       document.getElementById('storeSearchSalesFilter').addEventListener('change', function () { renderStoreSearch(selectedStoreSearchName); });
-      document.getElementById('storeSearchFollowDashboard').addEventListener('change', function () {
-        document.getElementById('storeSearchStartDate').disabled = this.checked;
-        document.getElementById('storeSearchEndDate').disabled = this.checked;
-        renderStoreSearch(selectedStoreSearchName);
-      });
-      ['storeSearchStartDate', 'storeSearchEndDate'].forEach(function (id) { document.getElementById(id).addEventListener('change', function () { renderStoreSearch(selectedStoreSearchName); }); });
       document.getElementById('storeSearchReset').addEventListener('click', function () {
         document.getElementById('storeSearchInput').value = '';
         document.getElementById('storeSearchSalesFilter').value = 'all';
-        document.getElementById('storeSearchFollowDashboard').checked = true;
-        document.getElementById('storeSearchStartDate').disabled = true;
-        document.getElementById('storeSearchEndDate').disabled = true;
         selectedStoreSearchName = ''; selectedStoreSearchId = '';
         renderStoreSearch('');
       });
