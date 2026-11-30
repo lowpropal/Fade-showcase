@@ -381,7 +381,9 @@
 
     var salesMap = {};
     invoices.forEach(function (i) {
-      var names = new Set([getOrderSalesName(i), getPaymentSalesName(i), getCurrentSalesName(i)].filter(Boolean));
+      var names = new Set([getOrderSalesName(i), getPaymentSalesName(i), getCurrentSalesName(i)].filter(function (name) {
+        return name && name.toLocaleLowerCase('id-ID') !== 'no sales';
+      }));
       names.forEach(function (sName) {
         if (!salesMap[sName]) salesMap[sName] = [];
         salesMap[sName].push(i);
