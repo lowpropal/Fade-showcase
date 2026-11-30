@@ -260,29 +260,18 @@
             </div>
           </div>
 
-          <!-- Card 2: QTY Penjualan (Paired with Revenue) -->
-          <div data-kpi="qty" class="col-span-1 kpi-card group relative flex flex-col justify-between p-3 sm:p-4 rounded-xl bg-surface-1 border border-border-subtle transition-colors shadow-sm min-w-0">
+          <!-- Card 2: order ownership is independent of payment status. -->
+          <div data-kpi="qty" class="col-span-2 lg:col-span-1 kpi-card group relative flex flex-col justify-between p-3.5 sm:p-4 rounded-xl bg-surface-1 border border-border-subtle transition-colors shadow-sm min-w-0">
             <div class="flex items-center justify-between gap-1">
-              <span class="text-[11px] sm:text-xs font-semibold text-text-muted uppercase sm:tracking-wider whitespace-nowrap">QTY Penjualan</span>
+              <span class="text-[11px] sm:text-xs font-semibold text-text-muted uppercase sm:tracking-wider whitespace-nowrap">Penjualan</span>
             </div>
-            <div class="mt-2 flex items-baseline gap-2 min-w-0">
-              <span id="kpiQtyVal" class="text-[15px] sm:text-2xl lg:text-3xl font-bold text-text-primary tabular-nums tracking-tight whitespace-nowrap">-- pcs</span>
+            <div class="mt-2 min-w-0">
+              <span class="block text-[10px] sm:text-xs text-text-muted">Qty Berdasarkan Invoice</span>
+              <span id="kpiQtyVal" class="mt-0.5 block text-lg sm:text-2xl lg:text-3xl font-bold text-text-primary tabular-nums tracking-tight whitespace-nowrap">-- pcs</span>
             </div>
-            <div class="mt-3 flex items-center gap-1.5 min-w-0">
-              <span id="kpiQtySub" class="text-[11px] sm:text-xs leading-snug text-text-muted whitespace-normal break-words">Unit fisik terjual (pcs)</span>
-            </div>
-          </div>
-
-          <!-- Card 3: Revenue (Paired with QTY) -->
-          <div data-kpi="revenue" class="col-span-1 kpi-card group relative flex flex-col justify-between p-3 sm:p-4 rounded-xl bg-surface-1 border border-border-subtle transition-colors shadow-sm min-w-0">
-            <div class="flex items-center justify-between gap-1">
-              <span class="text-[11px] sm:text-xs font-semibold text-text-muted uppercase sm:tracking-wider whitespace-nowrap">Revenue</span>
-            </div>
-            <div class="mt-2 flex items-baseline gap-2 min-w-0">
-              <span id="kpiRevenueVal" class="text-[15px] sm:text-2xl lg:text-3xl font-bold text-text-primary tabular-nums tracking-tight whitespace-nowrap">Rp --</span>
-            </div>
-            <div class="mt-3 flex items-center gap-1.5 min-w-0">
-              <span id="kpiRevenueSub" class="text-[11px] sm:text-xs leading-snug text-text-muted whitespace-normal break-words">Total nilai tagihan kotor</span>
+            <div class="mt-3 border-t border-border-subtle pt-2 flex items-center justify-between gap-2 min-w-0">
+              <span class="text-[10px] sm:text-xs text-text-muted">Nilai Invoice</span>
+              <span id="kpiRevenueVal" class="text-xs sm:text-sm font-semibold text-text-primary tabular-nums whitespace-nowrap">Rp --</span>
             </div>
           </div>
 
@@ -296,7 +285,7 @@
               <span id="kpiPembayaranVal" class="text-[15px] sm:text-2xl lg:text-3xl font-bold text-text-primary tabular-nums tracking-tight whitespace-nowrap">Rp --</span>
             </div>
             <div class="mt-3 flex items-center gap-1.5 min-w-0">
-              <span id="kpiPembayaranSub" class="text-[11px] sm:text-xs leading-snug text-status-success tabular-nums font-medium whitespace-normal break-words">Kas masuk teratribusi</span>
+              <span class="min-w-0 text-[11px] sm:text-xs leading-snug text-status-success font-medium whitespace-normal break-words"><span id="kpiPembayaranSub">dari 0 item terjual</span><span class="mt-1 block text-[10px] sm:text-[11px] text-text-muted font-normal"><span id="kpiPembayaranSendiri" class="block">Ditagih sendiri Rp 0</span><span id="kpiPembayaranLimpahan" class="block">Hasil limpahan Rp 0</span></span></span>
             </div>
           </div>
 
@@ -650,7 +639,7 @@
 
           <div class="lg:col-span-4 flex flex-col gap-2.5">
             <div class="flex items-center justify-between text-xs">
-              <span id="drillRatioLabel" class="font-semibold text-text-muted uppercase tracking-wider">PORSI DARI REVENUE</span>
+              <span id="drillRatioLabel" class="font-semibold text-text-muted uppercase tracking-wider">PORSI DARI NILAI INVOICE</span>
               <span id="drillRatioVal" class="font-bold text-text-primary tabular-nums">0%</span>
             </div>
             <div class="w-full h-2 rounded-full bg-surface-2 overflow-hidden">
@@ -699,6 +688,7 @@
                   <th class="py-3 px-3.5 text-right">SUDAH DIBAYAR</th>
                   <th class="py-3 px-3.5 text-right">SISA OUTSTANDING</th>
                   <th class="py-3 px-3.5 text-center">STATUS</th>
+                  <th class="py-3 px-3.5 text-center">ASAL PENAGIHAN</th>
                   <th class="py-3 px-3.5 text-center">AKSI</th>
                 </tr>
               </thead>
@@ -1519,6 +1509,9 @@
         document.getElementById('kpiQtyVal').textContent = summary.totalQty.toLocaleString('id-ID') + ' pcs';
         document.getElementById('kpiRevenueVal').textContent = 'Rp ' + summary.revenue.toLocaleString('id-ID');
         document.getElementById('kpiPembayaranVal').textContent = 'Rp ' + summary.pembayaranMasuk.toLocaleString('id-ID');
+        document.getElementById('kpiPembayaranSub').textContent = 'dari ' + summary.qtyItemTerjual.toLocaleString('id-ID') + ' item terjual';
+        document.getElementById('kpiPembayaranSendiri').textContent = 'Ditagih sendiri Rp ' + summary.pembayaranOrderSendiri.toLocaleString('id-ID');
+        document.getElementById('kpiPembayaranLimpahan').textContent = 'Hasil limpahan Rp ' + summary.pembayaranLimpahan.toLocaleString('id-ID');
         document.getElementById('kpiOutstandingVal').textContent = 'Rp ' + summary.totalOutstanding.toLocaleString('id-ID');
         var elBisaVal = document.getElementById('kpiBisaDitagihVal');
         if (elBisaVal) {
@@ -1545,14 +1538,14 @@
             '</span>';
         }
 
-        document.getElementById('chartStatusSub').textContent = 'Distribusi dari ' + summary.totalDataTerinput + ' invoice Anda';
+        document.getElementById('chartStatusSub').textContent = 'Distribusi ' + summary.currentPicInvoiceCount + ' invoice pada scope PIC saat ini';
 
-        var lunasVal = summary.pembayaranMasuk || 0;
+        var lunasVal = summary.currentPicPembayaranMasuk || 0;
         var terlambatVal = summary.bisaDitagihkan || 0;
         var tempoVal = summary.belumJatuhTempo || 0;
         var totalBase = Math.max(1, lunasVal + terlambatVal + tempoVal);
-        var sebagianVal = Math.max(0, summary.revenue - lunasVal - summary.totalOutstanding);
-        if (sebagianVal > 0) totalBase = Math.max(1, summary.revenue);
+        var sebagianVal = Math.max(0, summary.currentPicNilaiInvoice - lunasVal - summary.totalOutstanding);
+        if (sebagianVal > 0) totalBase = Math.max(1, summary.currentPicNilaiInvoice);
 
         var lunasPct = ((lunasVal / totalBase) * 100).toFixed(1);
         var sebagianPct = ((sebagianVal / totalBase) * 100).toFixed(1);
@@ -1574,10 +1567,10 @@
         setBar('chartPayTempoText', 'chartPayTempoBar', 'chartPayTempoPct', tempoVal, tempoPct);
 
         var elTotalInv = document.getElementById('chartStatusTotalInv');
-        if (elTotalInv) elTotalInv.textContent = summary.totalDataTerinput || 0;
+        if (elTotalInv) elTotalInv.textContent = summary.currentPicInvoiceCount || 0;
         var elCollectedRate = document.getElementById('chartStatusCollectedRate');
         if (elCollectedRate) {
-          var rate = summary.revenue > 0 ? ((lunasVal / summary.revenue) * 100).toFixed(1) : '0';
+          var rate = summary.currentPicNilaiInvoice > 0 ? ((lunasVal / summary.currentPicNilaiInvoice) * 100).toFixed(1) : '0';
           elCollectedRate.textContent = rate.replace('.', ',') + '%';
         }
 
@@ -2000,7 +1993,8 @@
           endDate: customEndDate
         });
         var pContext = summary.period;
-        var scopedAll = FADE_ENGINE.filterByScope(invoices, 'sales', session.salesName, session.salesName);
+        var drillAttribution = kpiType === 'pembayaran' ? 'payment' : (kpiType === 'outstanding' ? 'current' : 'order');
+        var scopedAll = FADE_ENGINE.filterByAttribution(invoices, drillAttribution, 'sales', session.salesName, session.salesName);
         var storeDirectoryBtn = document.getElementById('drillStoreDirectoryBtn');
         if (storeDirectoryBtn) storeDirectoryBtn.classList.toggle('hidden', kpiType !== 'invoices');
 
@@ -2026,8 +2020,8 @@
 
         var metaMap = {
           outstanding: { title: 'Outstanding', val: formatRpShort(summary.totalOutstanding), label: 'TOTAL OUTSTANDING', badge: summary.bisaDitagihkan > 0 ? 'PERLU TINDAK LANJUT' : 'TERKENDALI', desc: 'Akumulasi piutang tak tertagih per siklus cut-off ' + pContext.asOf + '.' },
-          revenue: { title: 'Revenue', val: formatRpShort(summary.revenue), label: 'TOTAL REVENUE', badge: 'AKTIF', desc: 'Total nilai tagihan kotor yang diterbitkan pada periode ' + pContext.label + '.' },
-          pembayaran: { title: 'Pembayaran Diterima', val: formatRpShort(summary.pembayaranMasuk), label: 'PEMBAYARAN TERCATAT', badge: 'RINGKASAN MASTER', desc: 'Nilai tercatat pada invoice yang tanggal pembayaran terakhirnya berada dalam periode. Nominal tiap transaksi tidak tersedia di Master Excel.' },
+          revenue: { title: 'Nilai Invoice', val: formatRpShort(summary.revenue), label: 'NILAI INVOICE', badge: 'BERDASARKAN ORDER', desc: 'Nilai invoice mengikuti Sales yang mendapatkan order, tanpa dipengaruhi status pembayarannya.' },
+          pembayaran: { title: 'Pembayaran Masuk', val: formatRpShort(summary.pembayaranMasuk), label: 'PEMBAYARAN MASUK', badge: 'BERDASARKAN PENAGIH', desc: 'Ditagih sendiri Rp ' + summary.pembayaranOrderSendiri.toLocaleString('id-ID') + ' · Hasil limpahan Rp ' + summary.pembayaranLimpahan.toLocaleString('id-ID') + '.' },
           qty: { title: 'QTY Penjualan', val: summary.totalQty.toLocaleString('id-ID') + ' pcs', label: 'TOTAL VOLUME PENJUALAN', badge: 'ON TRACK', desc: 'Total kuantitas fisik produk terjual pada periode aktif.' },
           achievement: { title: 'Achievement & Target', val: (summary.achievement != null ? summary.achievement.toFixed(1) + '%' : 'N/A'), label: 'PENCAPAIAN TARGET', badge: (summary.achievement >= 80 ? 'ON TRACK' : 'PERLU DORONGAN'), desc: 'Realisasi ' + summary.totalQty.toLocaleString('id-ID') + ' pcs dari target ' + (summary.target || 0).toLocaleString('id-ID') + ' pcs.' },
           invoices: { title: 'Invoice & Outlet', val: summary.totalDataTerinput + ' Invoice', label: 'VOLUME INVOICE & OUTLET', badge: summary.tokoUnikCount + ' TOKO UNIK', desc: 'Daftar seluruh invoice dan gerai aktif dalam periode terpilih.' }
@@ -2035,7 +2029,7 @@
         var m = metaMap[kpiType] || metaMap.outstanding;
 
         document.getElementById('drillTitle').textContent = 'Drill-down KPI: ' + m.title + ' (' + m.val + ')';
-        document.getElementById('drillSubtitle').textContent = 'Periode: ' + filterDateLabel.textContent + ' · Scope: ' + session.salesName + ' (Sales) · ' + baseList.length + ' Invoice Berkontribusi' + (kpiType === 'pembayaran' ? ' · sumber hanya menyimpan total terbayar per invoice dan tanggal terakhir, bukan nominal per transaksi' : '');
+        document.getElementById('drillSubtitle').textContent = 'Periode: ' + filterDateLabel.textContent + ' · Scope: ' + session.salesName + ' (Sales) · ' + baseList.length + ' Invoice Berkontribusi' + (kpiType === 'pembayaran' ? ' · nilai dan tanggal mengikuti ringkasan per invoice, bukan tiap cicilan' : '');
         document.getElementById('drillBannerLabel').textContent = m.label;
         document.getElementById('drillBannerValue').textContent = m.val;
         document.getElementById('drillBannerBadge').textContent = m.badge;
@@ -2063,9 +2057,9 @@
           document.getElementById('drillRatioLabel').textContent = 'BATAS DATA PEMBAYARAN';
           document.getElementById('drillRatioVal').textContent = 'Per invoice';
           document.getElementById('drillRatioBar').style.width = '100%';
-          document.getElementById('drillRatioHint').textContent = 'Nominal tiap pembayaran dan tanggal transaksinya tidak tersedia pada Master Excel.';
+          document.getElementById('drillRatioHint').textContent = 'Master menyimpan total pembayaran serta tanggal terakhir per invoice, bukan rincian tiap cicilan.';
         } else {
-          document.getElementById('drillRatioLabel').textContent = 'PORSI OUTSTANDING DARI REVENUE';
+          document.getElementById('drillRatioLabel').textContent = 'PORSI OUTSTANDING DARI NILAI INVOICE';
           document.getElementById('drillRatioVal').textContent = ratio.toFixed(1).replace('.', ',') + '%';
           document.getElementById('drillRatioBar').style.width = Math.min(100, ratio) + '%';
           document.getElementById('drillRatioHint').textContent = 'Batas ambang risiko maksimal tim sales: 25,0%';
@@ -2114,6 +2108,7 @@
               '<td class="py-3 px-3.5 text-right tabular-nums text-xs text-text-secondary">Rp ' + paid.toLocaleString('id-ID') + '</td>' +
               '<td class="py-3 px-3.5 text-right tabular-nums text-xs font-bold ' + (isOverdue ? 'text-status-danger' : (st.sisa > 0 ? 'text-status-warning' : 'text-text-muted')) + '">Rp ' + st.sisa.toLocaleString('id-ID') + '</td>' +
               '<td class="py-3 px-3.5 text-center">' + getStatusBadgeHtml(st, paid) + '</td>' +
+              '<td class="py-3 px-3.5 text-center text-[10px] text-text-secondary">' + (String(FADE_ENGINE.getPaymentSalesName(inv)).trim().toLocaleLowerCase("id-ID") === String(FADE_ENGINE.getOrderSalesName(inv)).trim().toLocaleLowerCase("id-ID") ? 'Ditagih sendiri' : 'Limpahan dari ' + esc(FADE_ENGINE.getOrderSalesName(inv))) + '</td>' +
               '<td class="py-3 px-3.5 text-center"><button type="button" data-inv="' + esc(invId) + '" class="drill-detail-btn px-2.5 py-1.5 rounded-lg bg-surface-2 hover:bg-surface-hover border border-border-default text-text-primary text-[11px] font-semibold transition-colors cursor-pointer">Detail →</button></td>';
             tbody.appendChild(tr);
           });
@@ -2888,7 +2883,7 @@
       });
 
       document.querySelectorAll('.kpi-card').forEach(function (card) {
-        if (card.getAttribute('data-kpi') === 'qty' || card.getAttribute('data-kpi') === 'revenue') { card.removeAttribute('tabindex'); card.removeAttribute('role'); return; }
+        if (card.getAttribute('data-kpi') === 'qty') { card.removeAttribute('tabindex'); card.removeAttribute('role'); return; }
         card.tabIndex = 0;
         card.classList.add('focus-visible:outline', 'focus-visible:outline-2', 'focus-visible:outline-accent', 'active:scale-[.99]', 'active:border-accent/50', 'focus-within:border-accent/50');
         card.setAttribute('role', 'button');

@@ -402,7 +402,7 @@
       var self = this;
       return this.invoices.filter(function (inv) {
         if (self.currentSalesFilter !== 'all') {
-          var s = inv.salesName || inv.sales_name;
+          var s = inv.salesKpiOrder || inv.sales_kpi_order || inv.salesName || inv.sales_name;
           if (s !== self.currentSalesFilter) return false;
         }
         return true;

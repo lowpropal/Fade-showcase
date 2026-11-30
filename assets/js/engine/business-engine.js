@@ -139,6 +139,25 @@
     return invoice.salesSaatIni || invoice.sales_saat_ini || invoice.salesName || invoice.sales_name || invoice.sales || invoice.s || '';
   }
 
+  function getOrderSalesName(invoice) {
+    invoice = invoice || {};
+    return invoice.salesKpiOrder || invoice.sales_kpi_order || invoice.salesKpi || invoice.sales_kpi || invoice.salesName || invoice.sales_name || getCurrentSalesName(invoice);
+  }
+
+  function getPaymentSalesName(invoice) {
+    invoice = invoice || {};
+    return invoice.salesKpiPembayaran || invoice.sales_kpi_pembayaran || getCurrentSalesName(invoice);
+  }
+
+  function filterByAttribution(invoices, attribution, role, userSalesName, selectedSales) {
+    var getter = attribution === 'payment' ? getPaymentSalesName : (attribution === 'order' ? getOrderSalesName : getCurrentSalesName);
+    if (role === 'sales') {
+      return (invoices || []).filter(function (invoice) { return getter(invoice) === userSalesName; });
+    }
+    if (!selectedSales || selectedSales === 'all') return invoices || [];
+    return (invoices || []).filter(function (invoice) { return getter(invoice) === selectedSales; });
+  }
+
   // Core Metric Aggregator
   function calculateSummary(invoices, targets, options) {
     options = options || {};
@@ -150,12 +169,21 @@
     var snapshot = options.snapshot || '2026-11-22';
 
     var pContext = resolvePeriod(periode, mode, snapshot, options.startDate, options.endDate);
-    var scopedInvoices = filterByScope(invoices, role, userSales, selectedSales);
+    var currentPicInvoices = filterByScope(invoices, role, userSales, selectedSales);
+    var orderInvoices = filterByAttribution(invoices, 'order', role, userSales, selectedSales);
+    var paymentInvoices = filterByAttribution(invoices, 'payment', role, userSales, selectedSales);
 
-    var inRangeInvoices = scopedInvoices.filter(function (i) {
+    var inRangeInvoices = orderInvoices.filter(function (i) {
       var dStr = i.invoice_date || i.date || i.tanggal || i.d;
       return dStr >= pContext.dari && dStr <= pContext.sampai;
     });
+    var currentPicInvoicesInRange = currentPicInvoices.filter(function (i) {
+      var dStr = i.invoice_date || i.date || i.tanggal || i.d;
+      return dStr >= pContext.dari && dStr <= pContext.sampai;
+    });
+    var currentPicInvoiceValue = currentPicInvoicesInRange.reduce(function (sum, i) {
+      return sum + Number(i.invoice_total_idr != null ? i.invoice_total_idr : (i.invoiceTotal != null ? i.invoiceTotal : (i.revenue || i.r || 0)));
+    }, 0);
 
     var totalQty = 0;
     var totalRevenue = 0;
@@ -173,36 +201,27 @@
       if (store) uniqueStores.add(store);
     });
 
-    // Sales_Monthly is the source of truth for order KPIs. Invoice rows are
-    // scoped by current PIC for access and collections, so a handover must not
-    // move historical order performance to the new PIC or expose that invoice.
+    // Invoice quantities and values stay with the order owner; payment amounts follow the collector.
     var monthlyMetrics = Array.isArray(options.salesMonthlyMetrics) ? options.salesMonthlyMetrics : [];
-    var fullCalendarRange = pContext.dari.slice(8, 10) === '01' && pContext.sampai.slice(8, 10) === String(new Date(Date.UTC(Number(pContext.sampai.slice(0, 4)), Number(pContext.sampai.slice(5, 7)), 0)).getUTCDate()).padStart(2, '0');
-    var useMonthlyMetrics = monthlyMetrics.length > 0 && (mode !== 'custom' || fullCalendarRange);
-    if (useMonthlyMetrics) {
-      var startMonthForMetrics = pContext.dari.slice(0, 7);
-      var endMonthForMetrics = pContext.sampai.slice(0, 7);
-      var selectedNameForMetrics = role === 'sales' ? String(userSales || '').trim().toLocaleLowerCase('id-ID') : (selectedSales === 'all' ? '' : String(selectedSales || '').trim().toLocaleLowerCase('id-ID'));
-      var metricRows = monthlyMetrics.filter(function (row) {
-        var rowName = String(row.salesName || '').trim().toLocaleLowerCase('id-ID');
-        return row.period >= startMonthForMetrics && row.period <= endMonthForMetrics && (!selectedNameForMetrics || rowName === selectedNameForMetrics);
-      });
-      if (metricRows.length) {
-        totalQty = metricRows.reduce(function (sum, row) { return sum + Number(row.qty || 0); }, 0);
-        totalRevenue = metricRows.reduce(function (sum, row) { return sum + Number(row.revenue || 0); }, 0);
-      }
-    }
-
-    // Collections belong to the period in which payment was recorded, not the
-    // invoice issue period. This keeps the KPI aligned with its payment detail.
+    var qtyItemTerjual = totalQty;
     var totalPayments = 0;
+    var paymentsOwnOrder = 0;
+    var paymentsHandedOver = 0;
+    var currentPicPayments = 0;
     var paymentRangeEnd = pContext.sampai < pContext.asOf ? pContext.sampai : pContext.asOf;
-    scopedInvoices.forEach(function (i) {
+    paymentInvoices.forEach(function (i) {
       var lastPay = i.last_payment_date || i.lastPaymentDate || i.tglBayarTerakhir || i.lp;
       var paid = Number(i.paid_total_idr != null ? i.paid_total_idr : (i.paidTotal != null ? i.paidTotal : (i.terbayar || i.p || 0)));
       if (paid > 0 && lastPay && lastPay >= pContext.dari && lastPay <= paymentRangeEnd) {
         totalPayments += paid;
+        if (String(getPaymentSalesName(i)).trim().toLocaleLowerCase('id-ID') === String(getOrderSalesName(i)).trim().toLocaleLowerCase('id-ID')) paymentsOwnOrder += paid;
+        else paymentsHandedOver += paid;
       }
+    });
+    currentPicInvoices.forEach(function (i) {
+      var lastPay = i.last_payment_date || i.lastPaymentDate || i.tglBayarTerakhir || i.lp;
+      var paid = Number(i.paid_total_idr != null ? i.paid_total_idr : (i.paidTotal != null ? i.paidTotal : (i.terbayar || i.p || 0)));
+      if (paid > 0 && lastPay && lastPay >= pContext.dari && lastPay <= paymentRangeEnd) currentPicPayments += paid;
     });
 
     // Outstanding evaluation as of pContext.asOf
@@ -211,7 +230,7 @@
     var invoiceOutstandingCount = 0;
     var invoiceTerlambatCount = 0;
 
-    scopedInvoices.forEach(function (i) {
+    currentPicInvoices.forEach(function (i) {
       var invDate = i.invoice_date || i.date || i.tanggal || i.d;
       if (invDate <= pContext.asOf) {
         var st = evaluateInvoiceState(i, pContext.asOf);
@@ -272,10 +291,18 @@
       period: pContext,
       totalQty: totalQty,
       totalDataTerinput: inRangeInvoices.length,
-      totalInvoicesInScope: scopedInvoices.length,
+      totalInvoicesInScope: orderInvoices.length,
       revenue: totalRevenue,
       penyelesaianLain: totalSettlement,
       pembayaranMasuk: totalPayments,
+      pembayaranOrderSendiri: paymentsOwnOrder,
+      pembayaranLimpahan: paymentsHandedOver,
+      qtyItemTerjual: qtyItemTerjual,
+      totalPembayaranInvoicesInScope: paymentInvoices.length,
+      totalCurrentPicInvoicesInScope: currentPicInvoices.length,
+      currentPicInvoiceCount: currentPicInvoicesInRange.length,
+      currentPicNilaiInvoice: currentPicInvoiceValue,
+      currentPicPembayaranMasuk: currentPicPayments,
       bisaDitagihkan: bisaDitagihkan,
       belumJatuhTempo: belumJatuhTempo,
       totalOutstanding: totalOutstanding,
@@ -295,11 +322,11 @@
 
     var salesMap = {};
     invoices.forEach(function (i) {
-      var sName = i.salesSaatIni || i.sales_saat_ini || i.salesName || i.sales_name || i.sales || i.s || 'Unassigned';
-      if (!salesMap[sName]) {
-        salesMap[sName] = [];
-      }
-      salesMap[sName].push(i);
+      var names = new Set([getOrderSalesName(i), getPaymentSalesName(i), getCurrentSalesName(i)].filter(Boolean));
+      names.forEach(function (sName) {
+        if (!salesMap[sName]) salesMap[sName] = [];
+        salesMap[sName].push(i);
+      });
     });
 
     var rows = [];
@@ -351,7 +378,7 @@
 
   function calculateMonthlyQtyBars(invoices, options) {
     options = options || {};
-    var scoped = filterByScope(invoices, options.role, options.userSales, options.selectedSales);
+    var scoped = filterByAttribution(invoices, 'order', options.role, options.userSales, options.selectedSales);
     var monthly = {};
 
     scoped.forEach(function (i) {
@@ -378,7 +405,10 @@
     evaluateInvoiceState: evaluateInvoiceState,
     resolvePeriod: resolvePeriod,
     filterByScope: filterByScope,
+    filterByAttribution: filterByAttribution,
     getCurrentSalesName: getCurrentSalesName,
+    getOrderSalesName: getOrderSalesName,
+    getPaymentSalesName: getPaymentSalesName,
     calculateSummary: calculateSummary,
     calculateComparison: calculateComparison,
     calculateMonthlyQtyBars: calculateMonthlyQtyBars
