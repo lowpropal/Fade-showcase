@@ -800,7 +800,7 @@
                   <th class="py-3 px-3.5 text-[11px] min-w-[100px]">Tanggal</th>
                   <th class="py-3 px-3.5 text-[11px] min-w-[130px]">Tanggal Bayar Terakhir</th>
                   <th class="py-3 px-3.5 text-[11px] min-w-[190px]">Nama Toko</th>
-                  <th class="py-3 px-3.5 text-[11px] min-w-[170px]">PIC Historis → Sekarang</th>
+                  <th class="py-3 px-3.5 text-[11px] min-w-[190px]">Order · Penagih · PIC sekarang</th>
                   <th class="py-3 px-3.5 text-[11px] text-right min-w-[70px]">QTY</th>
                   <th class="py-3 px-3.5 text-[11px] text-right min-w-[130px]">Total Invoice</th>
                   <th class="py-3 px-3.5 text-[11px] text-right min-w-[115px]">Terbayar</th>
@@ -1305,9 +1305,14 @@
 
       function getInvoicePicHandover(invoice) {
         var fallback = invoice.sales_name || invoice.salesName || session.salesName || '-';
+        var order = window.FADE_ENGINE ? FADE_ENGINE.getOrderSalesName(invoice) : (invoice.salesKpiOrder || invoice.sales_kpi_order || fallback);
+        var payment = window.FADE_ENGINE ? FADE_ENGINE.getPaymentSalesName(invoice) : (invoice.salesKpiPembayaran || invoice.sales_kpi_pembayaran || fallback);
+        var canonical = window.FADE_ENGINE ? FADE_ENGINE.canonicalSalesName : function (value) { return String(value || '').trim().toLowerCase() === 'roland' ? 'Ronald' : (value || fallback); };
         return {
-          historical: invoice.salesHistoris || invoice.sales_historis || invoice.sales_lama || fallback,
-          current: invoice.salesSaatIni || invoice.sales_saat_ini || fallback
+          historical: canonical(invoice.salesHistoris || invoice.sales_historis || invoice.sales_lama || fallback),
+          order: order || fallback,
+          payment: payment || fallback,
+          current: canonical(invoice.salesSaatIni || invoice.sales_saat_ini || fallback)
         };
       }
 
@@ -1504,7 +1509,10 @@
         var achText = summary.achievement != null ? summary.achievement.toFixed(1) + '%' : 'N/A';
         document.getElementById('kpiAchievementVal').textContent = achText;
         document.getElementById('kpiAchievementBar').style.width = Math.min(100, summary.achievement || 0) + '%';
-        document.getElementById('kpiAchievementSub').textContent = 'Realisasi ' + summary.totalQty.toLocaleString('id-ID') + ' pcs / Target ' + (summary.target ? summary.target.toLocaleString('id-ID') + ' pcs' : '0');
+        var targetSummaryText = summary.target == null
+          ? (summary.targetStatus === 'incomplete' ? 'target belum ditetapkan untuk sebagian Sales' : 'target belum ditetapkan')
+          : 'target ' + summary.target.toLocaleString('id-ID') + ' pcs';
+        document.getElementById('kpiAchievementSub').textContent = 'Realisasi ' + summary.totalQty.toLocaleString('id-ID') + ' pcs · ' + targetSummaryText;
 
         document.getElementById('kpiQtyVal').textContent = summary.totalQty.toLocaleString('id-ID') + ' pcs';
         document.getElementById('kpiRevenueVal').textContent = 'Rp ' + summary.revenue.toLocaleString('id-ID');
@@ -1538,7 +1546,7 @@
             '</span>';
         }
 
-        document.getElementById('chartStatusSub').textContent = 'Distribusi ' + summary.currentPicInvoiceCount + ' invoice pada scope PIC saat ini';
+        document.getElementById('chartStatusSub').textContent = 'Distribusi ' + summary.currentPicInvoiceCount + ' invoice pada scope PIC sekarang';
 
         var lunasVal = summary.currentPicPembayaranMasuk || 0;
         var terlambatVal = summary.bisaDitagihkan || 0;
@@ -1667,16 +1675,25 @@
         });
       }
 
+      function getSalesAccessibleInvoices(invoices) {
+        var currentPic = FADE_ENGINE.filterByScope(invoices, 'sales', session.salesName, session.salesName);
+        var orderInvoices = FADE_ENGINE.filterByAttribution(invoices, 'order', 'sales', session.salesName, session.salesName);
+        var paymentInvoices = FADE_ENGINE.filterByAttribution(invoices, 'payment', 'sales', session.salesName, session.salesName);
+        var byId = new Map();
+        currentPic.concat(orderInvoices, paymentInvoices).forEach(function (invoice) {
+          var id = String(invoice.id || invoice.invoice_id || '').trim();
+          if (id) byId.set(id, invoice);
+        });
+        return Array.from(byId.values());
+      }
+
       function getScopedInvoices(useDateCheckbox, searchVal, statusVal) {
-        var all = FADE_STORE.getInvoices();
+        var all = getSalesAccessibleInvoices(FADE_STORE.getInvoices());
         var pContext = FADE_ENGINE.resolvePeriod(currentPeriod, currentMode, '2026-11-22', customStartDate, customEndDate);
         var dateRange = getInvoiceDateRange(pContext, useDateCheckbox);
         var search = (searchVal || '').toLowerCase().trim();
 
         return all.filter(function (inv) {
-          var sName = FADE_ENGINE.getCurrentSalesName(inv);
-          if (sName !== session.salesName) return false;
-
           var dStr = inv.invoice_date || inv.date || '';
           if (dStr < dateRange.start || dStr > dateRange.end) return false;
 
@@ -1734,7 +1751,7 @@
         if (arguments.length > 1) selectedStoreSearchId = arguments[1] || '';
         if (selectedName) selectedStoreSearchName = selectedName;
         else selectedName = selectedStoreSearchName;
-        var invoices = FADE_ENGINE.filterByScope(FADE_STORE.getInvoices(), session.role, session.salesName, 'all');
+        var invoices = getSalesAccessibleInvoices(FADE_STORE.getInvoices());
         var asOf = FADE_ENGINE.resolvePeriod(currentPeriod, currentMode, '2026-11-22', customStartDate, customEndDate).asOf;
         function storeIdentity(invoice) {
           var name = String(invoice.store_name || invoice.storeName || '').trim();
@@ -2023,7 +2040,7 @@
           revenue: { title: 'Nilai Invoice', val: formatRpShort(summary.revenue), label: 'NILAI INVOICE', badge: 'BERDASARKAN ORDER', desc: 'Nilai invoice mengikuti Sales yang mendapatkan order, tanpa dipengaruhi status pembayarannya.' },
           pembayaran: { title: 'Pembayaran Masuk', val: formatRpShort(summary.pembayaranMasuk), label: 'PEMBAYARAN MASUK', badge: 'BERDASARKAN PENAGIH', desc: 'Ditagih sendiri Rp ' + summary.pembayaranOrderSendiri.toLocaleString('id-ID') + ' · Hasil limpahan Rp ' + summary.pembayaranLimpahan.toLocaleString('id-ID') + '.' },
           qty: { title: 'QTY Penjualan', val: summary.totalQty.toLocaleString('id-ID') + ' pcs', label: 'TOTAL VOLUME PENJUALAN', badge: 'ON TRACK', desc: 'Total kuantitas fisik produk terjual pada periode aktif.' },
-          achievement: { title: 'Achievement & Target', val: (summary.achievement != null ? summary.achievement.toFixed(1) + '%' : 'N/A'), label: 'PENCAPAIAN TARGET', badge: (summary.achievement >= 80 ? 'ON TRACK' : 'PERLU DORONGAN'), desc: 'Realisasi ' + summary.totalQty.toLocaleString('id-ID') + ' pcs dari target ' + (summary.target || 0).toLocaleString('id-ID') + ' pcs.' },
+          achievement: { title: 'Achievement & Target', val: (summary.achievement != null ? summary.achievement.toFixed(1) + '%' : 'N/A'), label: 'PENCAPAIAN TARGET', badge: (summary.target == null ? (summary.targetStatus === 'incomplete' ? 'TARGET BELUM LENGKAP' : 'TARGET BELUM DITETAPKAN') : (summary.achievement == null ? 'TARGET 0' : (summary.achievement >= 80 ? 'ON TRACK' : 'PERLU DORONGAN'))), desc: (summary.target == null ? 'Realisasi ' + summary.totalQty.toLocaleString('id-ID') + ' pcs tetap tercatat. ' + (summary.targetStatus === 'incomplete' ? 'Target belum ditetapkan untuk sebagian Sales.' : 'Target periode ini belum ditetapkan.') : (summary.target === 0 ? 'Target periode tercatat 0 pcs, sehingga persentase achievement tidak dihitung.' : 'Realisasi ' + summary.totalQty.toLocaleString('id-ID') + ' pcs dari target ' + summary.target.toLocaleString('id-ID') + ' pcs.')) },
           invoices: { title: 'Invoice & Outlet', val: summary.totalDataTerinput + ' Invoice', label: 'VOLUME INVOICE & OUTLET', badge: summary.tokoUnikCount + ' TOKO UNIK', desc: 'Daftar seluruh invoice dan gerai aktif dalam periode terpilih.' }
         };
         var m = metaMap[kpiType] || metaMap.outstanding;
@@ -2052,7 +2069,9 @@
           document.getElementById('drillRatioLabel').textContent = 'CAPAIAN TARGET';
           document.getElementById('drillRatioVal').textContent = summary.achievement.toFixed(1) + '%';
           document.getElementById('drillRatioBar').style.width = Math.min(100, summary.achievement) + '%';
-          document.getElementById('drillRatioHint').textContent = 'Target periode ini: ' + (summary.target || 0).toLocaleString('id-ID') + ' pcs';
+          document.getElementById('drillRatioHint').textContent = summary.target == null
+            ? (summary.targetStatus === 'incomplete' ? 'Target belum ditetapkan untuk sebagian Sales.' : 'Target periode ini belum ditetapkan.')
+            : 'Target periode ini: ' + summary.target.toLocaleString('id-ID') + ' pcs';
         } else if (kpiType === 'pembayaran') {
           document.getElementById('drillRatioLabel').textContent = 'BATAS DATA PEMBAYARAN';
           document.getElementById('drillRatioVal').textContent = 'Per invoice';
@@ -2198,7 +2217,7 @@
               '<td class="py-3 px-3.5 text-xs text-text-secondary min-w-[100px]">' + esc(dStr) + '</td>' +
               '<td class="py-3 px-3.5 text-xs text-text-secondary min-w-[130px]">' + esc(formatPaymentDate(payDate)) + '</td>' +
               '<td class="py-3 px-3.5 text-xs text-text-primary font-medium min-w-[190px] max-w-[220px] truncate" title="' + esc(store) + '">' + esc(store) + '</td>' +
-              '<td class="py-3 px-3.5 text-xs text-text-secondary min-w-[170px]">' + esc(picHandover.historical) + '<span class="mx-1 text-accent" aria-hidden="true">→</span>' + esc(picHandover.current) + '</td>' +
+              '<td class="py-3 px-3.5 text-xs text-text-secondary min-w-[190px]"><span class="block">Order: ' + esc(picHandover.order) + '</span><span class="block">Penagih: ' + esc(picHandover.payment) + '</span><span class="block text-text-muted">PIC sekarang: ' + esc(picHandover.current) + '</span></td>' +
               '<td class="py-3 px-3.5 text-right tabular-nums text-xs font-medium min-w-[70px]">' + (inv.qty || 0).toLocaleString('id-ID') + '</td>' +
               '<td class="py-3 px-3.5 text-right tabular-nums text-xs font-semibold text-text-primary min-w-[130px]">Rp ' + evalState.revenue.toLocaleString('id-ID') + '</td>' +
               '<td class="py-3 px-3.5 text-right tabular-nums text-xs text-status-success font-medium min-w-[115px]">Rp ' + paid.toLocaleString('id-ID') + '</td>' +
@@ -2218,7 +2237,7 @@
                     '<span>·</span>' +
                     '<span>' + esc(formatShortIdDate(dStr)) + '</span>' +
                     '<span class="text-[11px] text-text-muted">Bayar: ' + esc(formatPaymentDate(payDate)) + '</span>' +
-                    '<span class="text-[11px] text-text-muted">PIC Historis → Sekarang · ' + esc(picHandover.historical) + ' → ' + esc(picHandover.current) + '</span>' +
+                    '<span class="text-[11px] text-text-muted">Order: ' + esc(picHandover.order) + ' · Penagih: ' + esc(picHandover.payment) + ' · PIC sekarang: ' + esc(picHandover.current) + '</span>' +
                   '</div>' +
                 '</div>' +
                 '<div class="max-w-[48%] flex flex-wrap justify-end gap-1 text-right [&>span]:whitespace-normal [&>span]:text-center [&>span]:leading-tight">' + badge + '</div>' +
@@ -2265,7 +2284,7 @@
       }
 
       function renderInvoiceDetailPage(invoiceId) {
-        var inv = FADE_ENGINE.filterByScope(FADE_STORE.getInvoices(), session.role, session.salesName, 'all').find(function (i) { return (i.id || i.invoice_id) === invoiceId; });
+        var inv = getSalesAccessibleInvoices(FADE_STORE.getInvoices()).find(function (i) { return (i.id || i.invoice_id) === invoiceId; });
         if (!inv) {
           window.location.hash = '#invoices';
           return;
@@ -2318,7 +2337,7 @@
 
         document.getElementById('detFieldInvId').textContent = invoiceId;
         var picHandover = getInvoicePicHandover(inv);
-        document.getElementById('detFieldSalesPic').innerHTML = '<span class="flex flex-col gap-1"><span>Historis: ' + esc(picHandover.historical) + '</span><span>Sekarang: ' + esc(picHandover.current) + '</span></span>';
+        document.getElementById('detFieldSalesPic').innerHTML = '<span class="flex flex-col gap-1"><span>Historis: ' + esc(picHandover.historical) + '</span><span>Pemilik order: ' + esc(picHandover.order) + '</span><span>Sales penagih: ' + esc(picHandover.payment) + '</span><span>PIC sekarang: ' + esc(picHandover.current) + '</span></span>';
         document.getElementById('detFieldDate').textContent = formatShortIdDate(inv.date || inv.invoice_date);
         document.getElementById('detFieldPaymentDate').textContent = formatPaymentDate(inv.lastPaymentDate || inv.last_payment_date);
         document.getElementById('detFieldDueDate').innerHTML = formatShortIdDate(inv.dueDate || inv.due_date) + (st.hariTerlambat > 0 ? ' <span class="ml-1 px-1.5 py-0.5 rounded bg-status-danger/15 text-status-danger text-[10px] font-bold">Telat ' + st.hariTerlambat + ' hari</span>' : '');
@@ -2956,7 +2975,7 @@
       document.getElementById('drillCategoryFilter').addEventListener('change', function () { renderKpiDrilldownPage(activeDrillKpi); });
       document.getElementById('drillStoreDirectoryBtn').addEventListener('click', function () {
         var invoices = FADE_STORE.getInvoices();
-        var scopedAll = FADE_ENGINE.filterByScope(invoices, 'sales', session.salesName, session.salesName);
+        var scopedAll = getSalesAccessibleInvoices(invoices);
         var pContext = FADE_ENGINE.resolvePeriod(currentPeriod, currentMode, '2026-11-22', customStartDate, customEndDate);
         var periodInvoices = scopedAll.filter(function (invoice) {
           var date = invoice.invoice_date || invoice.date || '';

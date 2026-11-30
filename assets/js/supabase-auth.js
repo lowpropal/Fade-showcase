@@ -33,12 +33,15 @@
       sales: 'Sales Representative'
     };
 
+    var displayName = String(profile.display_name || '').trim();
+    if (displayName.toLocaleLowerCase('id-ID') === 'roland') displayName = 'Ronald';
+
     return {
       userId: user.id,
       role: profile.app_role,
-      name: profile.display_name,
+      name: displayName,
       title: roleTitles[profile.app_role],
-      salesName: profile.app_role === 'sales' ? profile.display_name : null,
+      salesName: profile.app_role === 'sales' ? displayName : null,
       salesId: profile.sales_id || null,
       region: profile.app_role === 'sales' ? 'Operasional Sales' : null
     };
@@ -82,10 +85,21 @@
       throw new Error('Username atau kata sandi tidak sesuai.');
     }
 
-    var authResult = await client.auth.signInWithPassword({
-      email: normalizedUsername + '@fade.invalid',
-      password: String(password || '')
-    });
+    if (normalizedUsername === 'sales_roland') {
+      throw new Error('Username Sales sudah berubah menjadi sales_ronald.');
+    }
+
+    var authUsernames = normalizedUsername === 'sales_ronald'
+      ? ['sales_ronald', 'sales_roland']
+      : [normalizedUsername];
+    var authResult = null;
+    for (var i = 0; i < authUsernames.length; i++) {
+      authResult = await client.auth.signInWithPassword({
+        email: authUsernames[i] + '@fade.invalid',
+        password: String(password || '')
+      });
+      if (!authResult.error && authResult.data.user) break;
+    }
 
     if (authResult.error || !authResult.data.user) {
       throw new Error('Username atau kata sandi tidak sesuai.');
@@ -260,7 +274,7 @@
   function serializeInvoice(invoice) {
     return {
       id: invoice.id || invoice.invoice_id,
-      sales_id: invoice.salesId || invoice.sales_id,
+      sales_id: invoice.salesId != null ? invoice.salesId : (invoice.sales_id != null ? invoice.sales_id : null),
       store_id: invoice.storeId || invoice.store_id || null,
       store_name: invoice.storeName || invoice.store_name || '',
       invoice_date: invoice.date || invoice.invoice_date,
@@ -367,11 +381,12 @@
       var records = (targets || []).map(function (target) {
         var parts = String(target.key || '').split('|');
         var period = String(target.period || parts[1] || '').slice(0, 7);
+        var targetSet = target.targetSet !== false && target.target != null && String(target.target).trim() !== '';
         return {
           sales_id: target.salesId || parts[0],
           period: period + '-01',
-          target_qty: Number(target.target || 0),
-          data: target.data || {}
+          target_qty: targetSet ? Number(target.target) : 0,
+          data: Object.assign({}, target.data || {}, { targetSet: targetSet })
         };
       }).filter(function (target) { return target.sales_id && /^\d{4}-\d{2}-01$/.test(target.period); });
 

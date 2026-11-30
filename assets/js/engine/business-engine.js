@@ -21,6 +21,15 @@
     return new Date(year, month, 0).getDate();
   }
 
+  function canonicalSalesName(value) {
+    var name = String(value == null ? '' : value).trim().replace(/\s+/g, ' ');
+    return name.toLocaleLowerCase('id-ID') === 'roland' ? 'Ronald' : name;
+  }
+
+  function salesNamesMatch(left, right) {
+    return canonicalSalesName(left).toLocaleLowerCase('id-ID') === canonicalSalesName(right).toLocaleLowerCase('id-ID');
+  }
+
   // Invoice State calculation as of a specific date
   function evaluateInvoiceState(inv, asOfIso) {
     var asOfDate = d(asOfIso);
@@ -123,7 +132,7 @@
   function filterByScope(invoices, role, userSalesName, selectedSales) {
     if (role === 'sales') {
       return invoices.filter(function (i) {
-        return getCurrentSalesName(i) === userSalesName;
+        return salesNamesMatch(getCurrentSalesName(i), userSalesName);
       });
     }
     if (!selectedSales || selectedSales === 'all') {
@@ -136,26 +145,26 @@
 
   function getCurrentSalesName(invoice) {
     invoice = invoice || {};
-    return invoice.salesSaatIni || invoice.sales_saat_ini || invoice.salesName || invoice.sales_name || invoice.sales || invoice.s || '';
+    return canonicalSalesName(invoice.salesSaatIni || invoice.sales_saat_ini || invoice.salesName || invoice.sales_name || invoice.sales || invoice.s || '');
   }
 
   function getOrderSalesName(invoice) {
     invoice = invoice || {};
-    return invoice.salesKpiOrder || invoice.sales_kpi_order || invoice.salesKpi || invoice.sales_kpi || invoice.salesName || invoice.sales_name || getCurrentSalesName(invoice);
+    return canonicalSalesName(invoice.salesKpiOrder || invoice.sales_kpi_order || invoice.salesKpi || invoice.sales_kpi || invoice.salesName || invoice.sales_name || getCurrentSalesName(invoice));
   }
 
   function getPaymentSalesName(invoice) {
     invoice = invoice || {};
-    return invoice.salesKpiPembayaran || invoice.sales_kpi_pembayaran || getCurrentSalesName(invoice);
+    return canonicalSalesName(invoice.salesKpiPembayaran || invoice.sales_kpi_pembayaran || getCurrentSalesName(invoice));
   }
 
   function filterByAttribution(invoices, attribution, role, userSalesName, selectedSales) {
     var getter = attribution === 'payment' ? getPaymentSalesName : (attribution === 'order' ? getOrderSalesName : getCurrentSalesName);
     if (role === 'sales') {
-      return (invoices || []).filter(function (invoice) { return getter(invoice) === userSalesName; });
+      return (invoices || []).filter(function (invoice) { return salesNamesMatch(getter(invoice), userSalesName); });
     }
     if (!selectedSales || selectedSales === 'all') return invoices || [];
-    return (invoices || []).filter(function (invoice) { return getter(invoice) === selectedSales; });
+    return (invoices || []).filter(function (invoice) { return salesNamesMatch(getter(invoice), selectedSales); });
   }
 
   // Core Metric Aggregator
@@ -252,38 +261,76 @@
 
     // Target and Achievement
     var targetValue = 0;
+    var targetStatus = 'not_set';
+    var hasSetTarget = false;
+    var hasUnsetTarget = false;
     var activeSalesKey = role === 'sales' ? userSales : (selectedSales === 'all' ? null : selectedSales);
     var activeSalesNameKey = String(activeSalesKey || '').trim().toLocaleLowerCase('id-ID');
 
     if (targets && typeof targets === 'object') {
+      var targetEntries = Object.keys(targets).map(function (targetKey) {
+        var parts = targetKey.split('|');
+        var meta = monthlyMetrics.find(function (row) { return row.key === targetKey; }) || null;
+        return {
+          key: targetKey,
+          period: String((meta && meta.period) || parts[1] || '').slice(0, 7),
+          salesName: canonicalSalesName(meta && meta.salesName),
+          rawSalesName: String((meta && meta.salesName) || '').trim(),
+          salesId: String((meta && meta.salesId) || parts[0] || ''),
+          target: targets[targetKey],
+          targetSet: meta ? meta.targetSet !== false : targets[targetKey] != null
+        };
+      });
+
+      function addTarget(entry) {
+        if (!entry) return;
+        if (!entry.targetSet || entry.target == null) {
+          hasUnsetTarget = true;
+          return;
+        }
+        targetValue += Number(entry.target);
+        hasSetTarget = true;
+      }
+
+      function chooseOnePerSalesAndPeriod(entries) {
+        var chosen = new Map();
+        entries.forEach(function (entry) {
+          var identity = entry.period + '|' + (entry.salesName || entry.salesId);
+          var existing = chosen.get(identity);
+          var entryIsCanonical = entry.rawSalesName && entry.rawSalesName.toLocaleLowerCase('id-ID') === entry.salesName.toLocaleLowerCase('id-ID');
+          var existingIsCanonical = existing && existing.rawSalesName && existing.rawSalesName.toLocaleLowerCase('id-ID') === existing.salesName.toLocaleLowerCase('id-ID');
+          if (!existing || (entryIsCanonical && !existingIsCanonical)) chosen.set(identity, entry);
+        });
+        return Array.from(chosen.values());
+      }
+
       if (mode === 'bulan') {
         if (activeSalesKey) {
-          var targetRow = monthlyMetrics.find(function (row) { return row.period === periode && String(row.salesName || '').trim().toLocaleLowerCase('id-ID') === activeSalesNameKey; });
-          targetValue = Number(targets[(targetRow && targetRow.key) || (activeSalesKey + '|' + periode)] || 0);
-        } else {
-          for (var k in targets) {
-            if (k.endsWith('|' + periode)) {
-              targetValue += Number(targets[k] || 0);
-            }
+          var matchingTargetEntries = targetEntries.filter(function (entry) {
+            return entry.period === periode && (salesNamesMatch(entry.salesName, activeSalesKey) || entry.salesId === activeSalesKey);
+          });
+          chooseOnePerSalesAndPeriod(matchingTargetEntries).forEach(addTarget);
+          if (!matchingTargetEntries.length && Object.prototype.hasOwnProperty.call(targets, activeSalesKey + '|' + periode)) {
+            addTarget(targetEntries.find(function (entry) { return entry.key === activeSalesKey + '|' + periode; }));
           }
+        } else {
+          chooseOnePerSalesAndPeriod(targetEntries.filter(function (entry) { return entry.period === periode; })).forEach(addTarget);
         }
       } else {
         var startMonth = pContext.dari.slice(0, 7);
         var endMonth = pContext.sampai.slice(0, 7);
-        for (var tk in targets) {
-          var parts = tk.split('|');
-          var s = parts[0], m = parts[1];
-          var targetMeta = monthlyMetrics.find(function (row) { return row.key === tk; });
-          if (!activeSalesKey || s === activeSalesKey || (targetMeta && String(targetMeta.salesName || '').trim().toLocaleLowerCase('id-ID') === activeSalesNameKey)) {
-            if (m >= startMonth && m <= endMonth) {
-              targetValue += Number(targets[tk] || 0);
-            }
-          }
-        }
+        var inRangeTargets = targetEntries.filter(function (entry) {
+          return entry.period >= startMonth && entry.period <= endMonth && (!activeSalesKey || salesNamesMatch(entry.salesName, activeSalesKey) || entry.salesId === activeSalesKey);
+        });
+        chooseOnePerSalesAndPeriod(inRangeTargets).forEach(addTarget);
       }
     }
 
-    var achievementPct = targetValue > 0 ? +((totalQty / targetValue) * 100).toFixed(2) : null;
+    if (hasSetTarget && hasUnsetTarget) targetStatus = 'incomplete';
+    else if (hasSetTarget) targetStatus = 'set';
+    else if (hasUnsetTarget) targetStatus = 'not_set';
+
+    var achievementPct = targetStatus === 'set' && targetValue > 0 ? +((totalQty / targetValue) * 100).toFixed(2) : null;
 
     return {
       role: role,
@@ -309,7 +356,8 @@
       invoiceOutstandingCount: invoiceOutstandingCount,
       invoiceTerlambatCount: invoiceTerlambatCount,
       tokoUnikCount: uniqueStores.size,
-      target: targetValue || null,
+      target: targetStatus === 'set' ? targetValue : null,
+      targetStatus: targetStatus,
       achievement: achievementPct
     };
   }
@@ -409,6 +457,7 @@
     getCurrentSalesName: getCurrentSalesName,
     getOrderSalesName: getOrderSalesName,
     getPaymentSalesName: getPaymentSalesName,
+    canonicalSalesName: canonicalSalesName,
     calculateSummary: calculateSummary,
     calculateComparison: calculateComparison,
     calculateMonthlyQtyBars: calculateMonthlyQtyBars

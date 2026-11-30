@@ -6,15 +6,15 @@ The site is hosted on GitHub Pages, so it cannot enforce login or role checks by
 
 - The Supabase project is healthy on the Free plan.
 - The migration has been applied to the Supabase project. The six `fade_*` tables are present, RLS is enabled on each, and the role-scoped policies are listed in Supabase.
-- Seven confirmed Supabase Auth users now map to profiles: Admin Rina, Manager Aru, and Sales Niko, Nurdin, Roland, Akim, and Aldy. Sales IDs are assigned in `fade_profiles`.
+- Twelve Supabase Auth identities exist: Admin Rina, Manager Aru, five active Sales, and five historical Sales. All ten Sales identities have been manually assigned the shared client-requested password on 30 Nov 2026. Do not store that password in this repository. The live Auth identity for Ronald still uses the legacy `sales_roland@fade.invalid` alias; the application-side canonical username is `sales_ronald`.
 - Usernames map to non-deliverable `@fade.invalid` aliases inside Supabase Auth. Email-based password recovery is unavailable.
 - Local login code now authenticates against Supabase, loads the role from `fade_profiles`, and rejects dashboard URLs without an authenticated profile. The Supabase publishable key is intended for browser use; no service-role key is present.
 - Local dashboard code now requests every page of rows from the RLS-protected tables. The Admin workbook upload maps invoice Sales names to canonical account IDs, syncs invoices, rewards, and monthly targets, and waits for backend writes before showing success.
-- The approved FADE master workbook has been imported to Supabase: 8 sales, 160 stores, 395 invoices, 54 targets, and 311 rewards.
+- The 30 Nov 2026 source workbook has 8 sales, 158 stores, 395 invoices, 68 monthly targets, and 311 rewards. Use the corrected copy noted in the revision audit for its reward invoice reference.
 - Upload history is now defined by the `202611270001_fade_upload_history.sql` migration and is restricted to Admin with RLS. Apply this migration before deploying the upload-history sync in `admin.html`; the old browser-only entries cannot be reconstructed from invoice rows after local history has been cleared.
 - Upload history is persisted in Supabase, while recovery snapshots remain in the Admin browser storage for now. After sign-out or switching browsers, the history row remains visible but recovery is disabled when its local snapshot is unavailable.
-- The production site has not yet been deployed with the Supabase-backed changes. The prior public `synthetic-seed.js` asset is being removed from the current Pages artifact.
-- Password recovery cannot send email because the accounts use `@fade.invalid` aliases. The Admin will need to reset passwords manually in Supabase Auth until the client provides real login contacts or another recovery method.
+- GitHub Pages deploys from `develop` when changes are pushed. Check the Actions run and the public Pages site after each production push.
+- Password recovery cannot send email because the accounts use `@fade.invalid` aliases. Password changes therefore require an approved manual administrative reset in Supabase Auth until the client provides real login contacts or another recovery method.
 
 ## Migration model
 

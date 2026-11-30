@@ -173,8 +173,14 @@
     var outstanding = Math.max(0, invoiceTotal - otherSettlement - paidTotal);
     var status = outstanding <= 0 ? 'PAID' : (paidTotal > 0 ? 'PARTIAL' : 'UNPAID');
 
-    var sName = (data.salesName || data.sales_name || data.salesKpi || '').trim();
-    var sId = data.salesId || data.sales_id || ('SLS-' + (sName ? sName.toUpperCase().slice(0, 3) : 'CUSTOM'));
+    function canonicalSalesName(value) {
+      var name = String(value == null ? '' : value).trim().replace(/\s+/g, ' ');
+      return name.toLocaleLowerCase('id-ID') === 'roland' ? 'Ronald' : name;
+    }
+    var sName = canonicalSalesName(data.salesName || data.sales_name || data.salesKpi || '');
+    var currentSalesName = canonicalSalesName(data.salesSaatIni || data.sales_saat_ini || sName);
+    var explicitSalesId = data.salesId != null ? data.salesId : data.sales_id;
+    var sId = explicitSalesId != null ? explicitSalesId : (/^no sales$/i.test(currentSalesName) ? null : ('SLS-' + (currentSalesName ? currentSalesName.toUpperCase().slice(0, 3) : 'CUSTOM')));
 
     return {
       id: data.id || data.invoice_id || generateNextInvoiceId(),
@@ -184,12 +190,12 @@
       storeName: (data.storeName || data.store_name || '').trim(),
       salesId: sId,
       salesName: sName,
-      salesHistoris: data.salesHistoris || data.sales_historis || data.sales_lama || sName,
-      salesSaatIni: data.salesSaatIni || data.sales_saat_ini || sName,
-      salesKpi: data.salesKpi || data.sales_kpi || sName,
-      salesKpiOrder: data.salesKpiOrder || data.sales_kpi_order || data.salesKpi || data.sales_kpi || sName,
-      salesKpiPembayaran: data.salesKpiPembayaran || data.sales_kpi_pembayaran || null,
-      picPerformance: data.picPerformance || data.pic_performance || data.sales_performance || data.salesKpi || data.sales_kpi || sName,
+      salesHistoris: canonicalSalesName(data.salesHistoris || data.sales_historis || data.sales_lama || sName),
+      salesSaatIni: canonicalSalesName(data.salesSaatIni || data.sales_saat_ini || sName),
+      salesKpi: canonicalSalesName(data.salesKpi || data.sales_kpi || sName),
+      salesKpiOrder: canonicalSalesName(data.salesKpiOrder || data.sales_kpi_order || data.salesKpi || data.sales_kpi || sName),
+      salesKpiPembayaran: canonicalSalesName(data.salesKpiPembayaran || data.sales_kpi_pembayaran || ''),
+      picPerformance: canonicalSalesName(data.picPerformance || data.pic_performance || data.sales_performance || data.salesKpi || data.sales_kpi || sName),
       productItems: Array.isArray(data.productItems) ? data.productItems : (Array.isArray(data.product_items) ? data.product_items : []),
       productName: (data.productName || data.product_name || 'FADE Products').trim(),
       qty: qty,
@@ -296,18 +302,22 @@
       var previous = getTargets();
       var next = {};
       (records || []).forEach(function (record) {
-        if (record && record.key) next[record.key] = Number(record.target || 0);
+        if (!record || !record.key) return;
+        var targetSet = record.targetSet !== false && record.target != null && String(record.target).trim() !== '';
+        next[record.key] = targetSet ? Number(record.target) : null;
       });
       localStorage.setItem(STORAGE_KEYS.TARGETS, JSON.stringify(next));
       if (Array.isArray(records)) {
         localStorage.setItem(STORAGE_KEYS.SALES_MONTHLY, JSON.stringify(records.map(function (record) {
           var data = record.data || {};
           var source = data.sourceRow || [];
+          var targetSet = record.targetSet !== false && record.target != null && String(record.target).trim() !== '';
           return {
             key: record.key,
             salesId: record.salesId || String(record.key || '').split('|')[0],
             salesName: data.salesName || record.salesName || '',
             period: record.period || String(record.key || '').split('|').pop(),
+            targetSet: targetSet,
             qty: data.qty != null ? Number(data.qty) : Number(source[5] || 0),
             revenue: data.revenue != null ? Number(data.revenue) : Number(source[8] || 0),
             paid: data.paid != null ? Number(data.paid) : Number(source[9] || 0),
@@ -337,15 +347,22 @@
 
   function getUniqueSalesNames() {
     var set = new Set();
-    getInvoices().forEach(function (i) {
-      var s = i.salesName || i.sales_name;
-      if (s) set.add(s);
-    });
-    if (set.size === 0) {
-      getSalesList().forEach(function (s) {
-        if (s.name) set.add(s.name);
-      });
+    function canonicalSalesName(value) {
+      var name = String(value == null ? '' : value).trim().replace(/\s+/g, ' ');
+      return name.toLocaleLowerCase('id-ID') === 'roland' ? 'Ronald' : name;
     }
+    getInvoices().forEach(function (i) {
+      [
+        i.salesSaatIni || i.sales_saat_ini || i.salesName || i.sales_name,
+        i.salesKpiOrder || i.sales_kpi_order || i.salesKpi || i.sales_kpi,
+        i.salesKpiPembayaran || i.sales_kpi_pembayaran
+      ].forEach(function (name) {
+        if (name) set.add(canonicalSalesName(name));
+      });
+    });
+    getSalesList().forEach(function (s) {
+      if (s.name) set.add(canonicalSalesName(s.name));
+    });
     return Array.from(set).sort();
   }
 
@@ -415,14 +432,16 @@
     var targets = {};
     var salesMonthly = [];
     (dataset.targets || []).forEach(function (target) {
-      targets[target.key] = target.target;
       var data = target.data || {};
+      var targetSet = data.targetSet !== false;
+      targets[target.key] = targetSet ? target.target : null;
       var source = data.sourceRow || [];
       salesMonthly.push({
         key: target.key,
         salesId: target.salesId || String(target.key || '').split('|')[0],
         salesName: data.salesName || target.salesName || '',
         period: String(target.key || '').split('|').pop(),
+        targetSet: targetSet,
         qty: data.qty != null ? Number(data.qty) : Number(source[5] || 0),
         revenue: data.revenue != null ? Number(data.revenue) : Number(source[8] || 0),
         paid: data.paid != null ? Number(data.paid) : Number(source[9] || 0),
@@ -600,7 +619,10 @@
       var currentTargets = getTargets();
       if (Array.isArray(newTargets)) {
         var targetSnapshots = JSON.parse(localStorage.getItem(STORAGE_KEYS.SNAPSHOTS) || '{}');
-        targetSnapshots[uploadId + ':targets'] = currentTargets;
+        targetSnapshots[uploadId + ':targets'] = {
+          targets: currentTargets,
+          salesMonthly: getSalesMonthlyMetrics()
+        };
         localStorage.setItem(STORAGE_KEYS.SNAPSHOTS, JSON.stringify(targetSnapshots));
       }
 
@@ -728,9 +750,33 @@
       var targetSnapshotKey = key + ':targets';
       if (Object.prototype.hasOwnProperty.call(snapshots, targetSnapshotKey)) {
         var targetSnapshot = snapshots[targetSnapshotKey];
-        var targetRecords = Object.keys(targetSnapshot).map(function (targetKey) {
+        var targetValues = targetSnapshot && targetSnapshot.targets ? targetSnapshot.targets : targetSnapshot;
+        var targetMetrics = targetSnapshot && Array.isArray(targetSnapshot.salesMonthly) ? targetSnapshot.salesMonthly : [];
+        var targetKeys = new Set(Object.keys(targetValues || {}));
+        targetMetrics.forEach(function (metric) { if (metric && metric.key) targetKeys.add(metric.key); });
+        var targetRecords = Array.from(targetKeys).map(function (targetKey) {
           var parts = targetKey.split('|');
-          return { key: targetKey, target: targetSnapshot[targetKey], salesId: parts[0], period: parts[1] };
+          var metric = targetMetrics.find(function (row) { return row && row.key === targetKey; }) || {};
+          var target = Object.prototype.hasOwnProperty.call(targetValues || {}, targetKey) ? targetValues[targetKey] : null;
+          var targetSet = metric.targetSet !== false && target != null;
+          return {
+            key: targetKey,
+            target: targetSet ? target : null,
+            targetSet: targetSet,
+            salesId: metric.salesId || parts[0],
+            salesName: metric.salesName || '',
+            period: metric.period || parts[1],
+            data: {
+              salesName: metric.salesName || '',
+              targetSet: targetSet,
+              qty: metric.qty,
+              revenue: metric.revenue,
+              paid: metric.paid,
+              outstanding: metric.outstanding,
+              invoiceCount: metric.invoiceCount,
+              clientCount: metric.clientCount
+            }
+          };
         });
         saveTargets(targetRecords);
         delete snapshots[targetSnapshotKey];

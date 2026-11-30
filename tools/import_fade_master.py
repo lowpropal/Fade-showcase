@@ -1,6 +1,7 @@
 import getpass
 import hashlib
 import json
+import re
 import sys
 import urllib.error
 import urllib.parse
@@ -19,13 +20,49 @@ DEFAULT_WORKBOOK = Path(
 )
 SALES_IDS = {
     "aru": "SLS-ARU",
+    "ismail": "SLS-ISM",
     "nurdin": "SLS-NUR",
     "niko": "SLS-NIK",
+    "dimas": "SLS-DIM",
+    "aryo": "SLS-ARY",
+    "risma": "SLS-RIS",
+    "ronald": "SLS-ROL",
     "roland": "SLS-ROL",
     "akim": "SLS-AKI",
     "aldy": "SLS-ALD",
     "mey": "SLS-MEY",
     "sales bandung (tba)": "SLS-TBA",
+}
+HEADER_NAMES = {
+    "invoice_id": "Invoice_ID", "tanggal_invoice": "Tanggal_Invoice", "periode": "Periode",
+    "client_id": "Client_ID", "nama_toko": "Nama_Toko", "sales_historis": "Sales_Historis",
+    "sales_saat_ini": "Sales_Saat_Ini", "sales_saat_ini_pic": "Sales_Saat_Ini",
+    "sales_kpi_order": "Sales_KPI_Order", "sales_kpi_pembayaran": "Sales_KPI_Pembayaran",
+    "kpi_id_qty": "KPI_ID QTY", "qty_pcs": "Qty_PCS", "revenue_idr": "Revenue_IDR",
+    "terbayar_idr": "Terbayar_IDR", "penyelesaian_lain_idr": "Penyelesaian_Lain_IDR",
+    "outstanding_idr": "Outstanding_IDR", "status_bayar": "Status_Bayar", "jatuh_tempo": "Jatuh_Tempo",
+    "hari_terlambat": "Hari_Terlambat", "kpi_id_pembayaran": "KPI_ID Pembayaran",
+    "tgl_bayar_terakhir": "Tgl_Bayar_Terakhir", "jenis_partner": "Jenis_Partner", "status_akun": "Status_Akun",
+    "qty_gratis_pcs": "Qty_Gratis_PCS", "rincian_produk": "Rincian_Produk", "pic_performance": "PIC_Performance",
+    "sales": "Sales", "jenis_sales": "Jenis_Sales", "target_pcs": "Target_PCS", "qty_terjual": "Qty_Terjual",
+    "achievement": "Achievement", "gap_pcs": "Gap_PCS", "invoice_count": "Invoice_Count", "client_count": "Client_Count",
+    "reward_id": "Reward_ID", "invoice_id_utama": "Invoice_ID_Utama", "nomor_invoice_terkait": "Nomor_Invoice_Terkait",
+    "jumlah_invoice": "Jumlah_Invoice", "pic_collection": "PIC_Collection", "bulan_program": "Bulan_Program",
+    "bulan_invoice_sumber": "Bulan_Invoice_Sumber", "nilai_invoice_sumber_idr": "Nilai_Invoice_Sumber_IDR",
+    "qty_device": "Qty_Device", "qty_liquid": "Qty_Liquid", "qty_cartridge": "Qty_Cartridge",
+    "rebate_toko_idr": "Rebate_Toko_IDR", "insentif_vaporista_idr": "Insentif_Vaporista_IDR",
+    "xtra_incentive_idr": "Xtra_Incentive_IDR", "total_reward_idr": "Total_Reward_IDR",
+    "status_reward_sumber": "Status_Reward_Sumber", "invoice_ditemukan": "Invoice_Ditemukan",
+    "outstanding_invoice_idr": "Outstanding_Invoice_IDR", "tanggal_pelunasan": "Tanggal_Pelunasan",
+    "jadwal_pencairan": "Jadwal_Pencairan", "status_reward_untuk_sales": "Status_Reward_Untuk_Sales",
+    "catatan_status": "Catatan_Status", "tanggal_cair_aktual": "Tanggal_Cair_Aktual", "metode_reward": "Metode_Reward",
+    "catatan_sumber": "Catatan_Sumber", "tab_referensi": "Tab_Referensi", "cutoff_accurate": "Cutoff_Accurate",
+    "pesan_ke_client": "Pesan_Ke_Client", "qty_titip": "Qty_Titip", "qty_terbayar": "Qty_Terbayar",
+    "qty_retur_rusak": "Qty_Retur_Rusak", "qty_sisa": "Qty_Sisa", "subtotal_sisa_idr": "Subtotal_Sisa_IDR",
+    "qty_hitung_fisik": "Qty_Hitung_Fisik", "selisih_fisik_vs_sisa": "Selisih_Fisik_vs_Sisa", "status_stok": "Status_Stok",
+    "catatan": "Catatan", "sku": "SKU", "nama_produk": "Nama_Produk", "kategori": "Kategori",
+    "jenis_transaksi": "Jenis_Transaksi", "status_baris": "Status_Baris", "harga_satuan_idr": "Harga_Satuan_IDR",
+    "net_idr": "Net_IDR", "potongan_baris_idr": "Potongan_Baris_IDR",
 }
 
 
@@ -43,8 +80,24 @@ def json_value(value):
     return value
 
 
+def normalize_header(value):
+    raw = str(value or "").lower()
+    raw = re.sub(r"\([^)]*\)", "", raw)
+    return re.sub(r"[^a-z0-9]+", "_", raw).strip("_")
+
+
 def row_dict(headers, values):
-    return {str(key): json_value(value) for key, value in zip(headers, values) if key is not None}
+    result = {}
+    for key, value in zip(headers, values):
+        if key is None:
+            continue
+        value = json_value(value)
+        result[str(key)] = value
+        normalized = normalize_header(key)
+        canonical = HEADER_NAMES.get(normalized)
+        if canonical:
+            result[canonical] = value
+    return result
 
 
 def numeric(value):
@@ -105,7 +158,7 @@ def build_payload(workbook_path):
         "Aru": "SLS-ARU",
         "Nurdin": "SLS-NUR",
         "Niko": "SLS-NIK",
-        "Roland": "SLS-ROL",
+        "Ronald": "SLS-ROL",
         "Akim": "SLS-AKI",
         "Aldy": "SLS-ALD",
         "Mey": "SLS-MEY",
@@ -118,7 +171,7 @@ def build_payload(workbook_path):
         sales.append({
             "id": sales_id,
             "name": name,
-            "username": name.casefold().replace(" ", "_"),
+            "username": "sales_ronald" if name == "Ronald" else name.casefold().replace(" ", "_"),
             "is_active": name not in ("Mey", "Sales Bandung (TBA)"),
             "target_monthly": int(numeric(source.get("Target_PCS"))),
             "data": source,
@@ -134,10 +187,19 @@ def build_payload(workbook_path):
         date_value = as_date(row.get("Tanggal_Invoice"))
         month = text(row.get("Periode"))[:7] or (date_value[:7] if date_value else "")
         sales_name = text(row.get("Sales_Saat_Ini")) or text(row.get("Sales_KPI"))
-        sales_kpi = text(row.get("Sales_KPI")) or sales_name
-        sales_id = SALES_IDS.get(sales_name.casefold())
-        if not sales_id or not date_value or not name:
+        order_sales = text(row.get("Sales_KPI_Order")) or text(row.get("Sales_KPI")) or sales_name
+        sales_kpi = text(row.get("Sales_KPI")) or order_sales
+        payment_sales = text(row.get("Sales_KPI_Pembayaran"))
+        sales_id = None if sales_name.casefold() == "no sales" else SALES_IDS.get(sales_name.casefold())
+        if (not sales_id and sales_name.casefold() != "no sales") or not date_value or not name:
             raise ValueError("Ada baris invoice dengan sales, tanggal, atau nama toko yang tidak valid.")
+        if order_sales.casefold() not in SALES_IDS:
+            raise ValueError("Invoice " + text(row.get("Invoice_ID")) + " memiliki Sales_KPI_Order yang belum dikenal: " + (order_sales or "(kosong)"))
+        paid_amount = numeric(row.get("Terbayar_IDR"))
+        if payment_sales and payment_sales.casefold() not in SALES_IDS:
+            raise ValueError("Invoice " + text(row.get("Invoice_ID")) + " memiliki Sales_KPI_Pembayaran yang belum dikenal: " + payment_sales)
+        if paid_amount > 0 and not payment_sales:
+            raise ValueError("Invoice " + text(row.get("Invoice_ID")) + " memiliki pembayaran tetapi Sales_KPI_Pembayaran kosong.")
 
         current = stores_by_id.get(sid)
         candidate = {
@@ -171,8 +233,13 @@ def build_payload(workbook_path):
                 "salesId": sales_id,
                 "salesName": sales_name,
                 "salesHistoris": text(row.get("Sales_Historis")),
-                "salesSaatIni": text(row.get("Sales_Saat_Ini")),
+                "salesSaatIni": text(row.get("Sales_Saat_Ini")) or "No Sales",
                 "salesKpi": sales_kpi,
+                "salesKpiOrder": text(row.get("Sales_KPI_Order")) or sales_kpi,
+                "salesKpiPembayaran": payment_sales or None,
+                "picPerformance": text(row.get("PIC_Performance")) or text(row.get("Sales_Saat_Ini")),
+                "kpiIdQty": text(row.get("KPI_ID QTY")),
+                "kpiIdPembayaran": text(row.get("KPI_ID Pembayaran")),
                 "qty": qty,
                 "qtyGratis": numeric(row.get("Qty_Gratis_PCS")),
                 "invoiceTotal": total,
@@ -197,13 +264,26 @@ def build_payload(workbook_path):
     stores.sort(key=lambda row: row["id"])
     targets = []
     for (sales_id, month), row in monthly_targets.items():
+        raw_target = row.get("Target_PCS")
+        target_set = raw_target is not None and text(raw_target) != ""
         targets.append({
             "sales_id": sales_id,
             "period": month + "-01",
-            "target_qty": int(numeric(row.get("Target_PCS"))),
-            "data": row,
+            "target_qty": int(numeric(raw_target)) if target_set else 0,
+            "data": {
+                **row,
+                "salesName": text(row.get("Sales")),
+                "targetSet": target_set,
+                "qty": numeric(row.get("Qty_Terjual")),
+                "revenue": numeric(row.get("Revenue_IDR")),
+                "paid": numeric(row.get("Terbayar_IDR")),
+                "outstanding": numeric(row.get("Outstanding_IDR")),
+                "invoiceCount": numeric(row.get("Invoice_Count")),
+                "clientCount": numeric(row.get("Client_Count")),
+            },
         })
 
+    known_invoice_ids = {row["id"] for row in normalized_invoices}
     rewards = []
     reward_ids = set()
     for row in rewards_source:
@@ -224,6 +304,14 @@ def build_payload(workbook_path):
             })
         if rid in reward_ids:
             raise ValueError("Reward_ID duplikat ditemukan pada master.")
+        references = [text(row.get("Invoice_ID_Utama"))]
+        references.extend(part.strip() for part in re.split(r"[;,\n|]+", text(row.get("Nomor_Invoice_Terkait"))) if part.strip())
+        missing_references = sorted({reference for reference in references if reference and reference not in known_invoice_ids})
+        if missing_references:
+            raise ValueError(
+                "Client_Reward_Tracking baris " + str(len(rewards) + 2) + " (" + rid + ") mereferensikan invoice yang tidak ditemukan di Invoice_Collection: "
+                + ", ".join(missing_references)
+            )
         reward_ids.add(rid)
         rewards.append({"id": rid, "store_id": sid, "period": period, "data": row})
 

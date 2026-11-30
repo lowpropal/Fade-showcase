@@ -683,7 +683,7 @@
                 <th class="py-3 px-3.5 text-[11px] min-w-[100px]">Tanggal</th>
                 <th class="py-3 px-3.5 text-[11px] min-w-[130px]">Tanggal Bayar Terakhir</th>
                 <th class="py-3 px-3.5 text-[11px] min-w-[190px]">Nama Toko</th>
-                <th class="py-3 px-3.5 text-[11px] min-w-[170px]">PIC Historis → Sekarang</th>
+                <th class="py-3 px-3.5 text-[11px] min-w-[190px]">Order · Penagih · PIC sekarang</th>
                 <th class="py-3 px-3.5 text-[11px] text-right min-w-[70px]">QTY</th>
                 <th class="py-3 px-3.5 text-[11px] text-right min-w-[130px]">Total Invoice</th>
                 <th class="py-3 px-3.5 text-[11px] text-right min-w-[115px]">Terbayar</th>
@@ -1349,9 +1349,14 @@
 
       function getInvoicePicHandover(invoice) {
         var fallback = invoice.sales_name || invoice.salesName || '-';
+        var order = window.FADE_ENGINE ? FADE_ENGINE.getOrderSalesName(invoice) : (invoice.salesKpiOrder || invoice.sales_kpi_order || fallback);
+        var payment = window.FADE_ENGINE ? FADE_ENGINE.getPaymentSalesName(invoice) : (invoice.salesKpiPembayaran || invoice.sales_kpi_pembayaran || fallback);
+        var canonical = window.FADE_ENGINE ? FADE_ENGINE.canonicalSalesName : function (value) { return String(value || '').trim().toLowerCase() === 'roland' ? 'Ronald' : (value || fallback); };
         return {
-          historical: invoice.salesHistoris || invoice.sales_historis || invoice.sales_lama || fallback,
-          current: invoice.salesSaatIni || invoice.sales_saat_ini || fallback
+          historical: canonical(invoice.salesHistoris || invoice.sales_historis || invoice.sales_lama || fallback),
+          order: order || fallback,
+          payment: payment || fallback,
+          current: canonical(invoice.salesSaatIni || invoice.sales_saat_ini || fallback)
         };
       }
 
@@ -2092,7 +2097,10 @@
         var achText = summary.achievement != null ? summary.achievement.toFixed(1) + '%' : 'N/A';
         document.getElementById('kpiAchievementVal').textContent = achText;
         document.getElementById('kpiAchievementBar').style.width = Math.min(100, summary.achievement || 0) + '%';
-        document.getElementById('kpiAchievementSub').textContent = 'Realisasi ' + summary.totalQty.toLocaleString('id-ID') + ' pcs / Target ' + (summary.target ? summary.target.toLocaleString('id-ID') + ' pcs' : '0');
+        var targetSummaryText = summary.target == null
+          ? (summary.targetStatus === 'incomplete' ? 'target belum ditetapkan untuk sebagian Sales' : 'target belum ditetapkan')
+          : 'target ' + summary.target.toLocaleString('id-ID') + ' pcs';
+        document.getElementById('kpiAchievementSub').textContent = 'Realisasi ' + summary.totalQty.toLocaleString('id-ID') + ' pcs · ' + targetSummaryText;
 
         document.getElementById('kpiQtyVal').textContent = summary.totalQty.toLocaleString('id-ID') + ' pcs';
         document.getElementById('kpiRevenueVal').textContent = 'Rp ' + summary.revenue.toLocaleString('id-ID');
@@ -2459,7 +2467,7 @@
                 '<td class="py-3 px-3.5 text-xs text-text-secondary min-w-[100px]">' + esc(dStr) + '</td>' +
                 '<td class="py-3 px-3.5 text-xs text-text-secondary min-w-[130px]">' + esc(formatPaymentDate(payDate)) + '</td>' +
                 '<td class="py-3 px-3.5 text-xs text-text-primary font-medium min-w-[190px] max-w-[220px] truncate" title="' + esc(store) + '">' + esc(store) + '</td>' +
-                '<td class="py-3 px-3.5 text-xs text-text-secondary min-w-[170px]"><span class="text-text-muted">' + esc(picHandover.historical) + '</span><span class="mx-1 text-accent" aria-hidden="true">→</span><span class="font-medium text-text-primary">' + esc(picHandover.current) + '</span></td>' +
+                '<td class="py-3 px-3.5 text-xs text-text-secondary min-w-[190px]"><span class="block">Order: ' + esc(picHandover.order) + '</span><span class="block">Penagih: ' + esc(picHandover.payment) + '</span><span class="block text-text-muted">PIC sekarang: ' + esc(picHandover.current) + '</span></td>' +
                 '<td class="py-3 px-3.5 text-right tabular-nums text-xs font-medium min-w-[70px]">' + (inv.qty || 0).toLocaleString('id-ID') + '</td>' +
                 '<td class="py-3 px-3.5 text-right tabular-nums text-xs font-semibold text-text-primary min-w-[130px]">Rp ' + total.toLocaleString('id-ID') + '</td>' +
                 '<td class="py-3 px-3.5 text-right tabular-nums text-xs text-status-success font-medium min-w-[115px]">Rp ' + paid.toLocaleString('id-ID') + '</td>' +
@@ -2504,7 +2512,7 @@
                       '<span class="font-mono text-xs font-semibold text-text-primary break-all">' + esc(invId) + '</span>' +
                       '<span class="text-xs text-text-secondary">' + esc(formatShortIdDate(dStr)) + '</span>' +
                       '<span class="text-[11px] text-text-muted">Tanggal bayar: ' + esc(formatPaymentDate(payDate)) + '</span>' +
-                      '<span class="text-[11px] text-text-muted">PIC Historis → Sekarang · ' + esc(picHandover.historical) + ' → ' + esc(picHandover.current) + '</span>' +
+                      '<span class="text-[11px] text-text-muted">Order: ' + esc(picHandover.order) + ' · Penagih: ' + esc(picHandover.payment) + ' · PIC sekarang: ' + esc(picHandover.current) + '</span>' +
                     '</div>' +
                   '</div>' +
                   '<div class="shrink-0 max-w-[45%]">' + statusBadge + '</div>' +
@@ -3809,7 +3817,7 @@
         drawerContent.innerHTML = '<section class="flex flex-col gap-2" aria-labelledby="adminInvoiceInfoTitle"><div class="flex items-center gap-2"><span class="material-symbols-outlined text-text-secondary">receipt_long</span><h4 id="adminInvoiceInfoTitle" class="font-semibold text-text-primary">Informasi Invoice &amp; Pengiriman</h4></div>' +
           '<div class="p-3.5 rounded-lg bg-surface-2 border border-border-subtle grid grid-cols-1 sm:grid-cols-2 gap-3 text-[11px]">' +
           '<div class="flex flex-col gap-0.5"><span class="text-text-muted">Nomor invoice</span><strong class="font-mono text-text-primary break-all">' + esc(invoiceId) + '</strong></div>' +
-          '<div class="flex flex-col gap-1"><span class="text-text-muted">PIC Sales</span><span class="text-xs text-text-secondary">Historis: <strong class="text-text-primary">' + esc(getInvoicePicHandover(inv).historical) + '</strong></span><span class="text-xs text-text-secondary">Sekarang: <strong class="text-text-primary">' + esc(getInvoicePicHandover(inv).current) + '</strong></span></div>' +
+          '<div class="flex flex-col gap-1"><span class="text-text-muted">Atribusi Sales</span><span class="text-xs text-text-secondary">Historis: <strong class="text-text-primary">' + esc(getInvoicePicHandover(inv).historical) + '</strong></span><span class="text-xs text-text-secondary">Pemilik order: <strong class="text-text-primary">' + esc(getInvoicePicHandover(inv).order) + '</strong></span><span class="text-xs text-text-secondary">Sales penagih: <strong class="text-text-primary">' + esc(getInvoicePicHandover(inv).payment) + '</strong></span><span class="text-xs text-text-secondary">PIC sekarang: <strong class="text-text-primary">' + esc(getInvoicePicHandover(inv).current) + '</strong></span></div>' +
           '<div class="flex flex-col gap-0.5"><span class="text-text-muted">Tanggal terbit</span><strong class="text-text-primary">' + esc(formatShortIdDate(inv.invoice_date || inv.date)) + '</strong></div>' +
           '<div class="flex flex-col gap-0.5"><span class="text-text-muted">Tanggal bayar terakhir</span><strong class="text-text-primary">' + esc(formatPaymentDate(inv.last_payment_date || inv.lastPaymentDate)) + '</strong></div>' +
           '<div class="flex flex-col gap-0.5"><span class="text-text-muted">Tanggal jatuh tempo</span><strong class="text-text-primary">' + esc(formatShortIdDate(dueDate)) + '</strong></div>' +
@@ -4081,11 +4089,11 @@
             ? '<span class="grid grid-cols-2 gap-2 text-[10px] text-text-muted"><span><span class="block">Tanggal bayar</span><strong class="text-text-secondary">' + esc(formatPaymentDate(lastPaymentDate)) + '</strong></span><span><span class="block">Tanggal terbit</span><strong class="text-text-secondary">' + esc(invoiceDate) + '</strong></span></span>'
             : invoiceDate;
           var invoiceMeta = activeCompMetric === 'pembayaran'
-            ? '<span class="mt-1 flex items-center justify-between gap-3 text-[11px] text-text-muted"><span class="truncate">' + esc(id) + '</span><span>' + esc(state.status) + '</span></span>' + dateSummary
+            ? '<span class="mt-1 flex items-center justify-between gap-3 text-[11px] text-text-muted"><span class="truncate">' + esc(id) + '</span><span>' + esc(state.status) + '</span></span>' + dateSummary + '<span class="mt-1 block text-[10px] font-medium text-accent">' + (String(FADE_ENGINE.getPaymentSalesName(invoice)).trim().toLocaleLowerCase("id-ID") === String(FADE_ENGINE.getOrderSalesName(invoice)).trim().toLocaleLowerCase("id-ID") ? 'Ditagih sendiri' : 'Hasil limpahan dari ' + esc(FADE_ENGINE.getOrderSalesName(invoice))) + '</span>'
             : '<span class="mt-1 flex items-center justify-between gap-3 text-[11px] text-text-muted"><span class="truncate">' + esc(id) + ' · ' + esc(dateSummary) + '</span><span>' + esc(state.status) + '</span></span>';
           return '<button type="button" data-sales-invoice="' + esc(id) + '" class="w-full p-3 rounded-lg bg-surface-2 border border-border-subtle text-left hover:border-accent/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent transition-colors"><span class="flex items-center justify-between gap-3"><strong class="min-w-0 truncate text-text-primary">' + esc(invoice.store_name || invoice.storeName || 'Toko') + '</strong><strong class="shrink-0 text-text-primary tabular-nums">' + contribution + '</strong></span>' + invoiceMeta + '<span class="mt-1 block text-[10px] font-semibold text-accent">Detail invoice →</span></button>';
         }).join('') : '<p class="p-4 rounded-lg bg-surface-2 border border-border-subtle text-text-muted">Tidak ada invoice untuk Sales ini pada periode yang dipilih.</p>';
-        drawerContent.innerHTML = '<section class="grid grid-cols-2 gap-2" aria-label="Ringkasan performa Sales"><article class="p-3 rounded-lg bg-surface-2 border border-border-subtle"><span class="text-[10px] text-text-muted">' + metricLabel + '</span><strong class="block mt-1 text-sm text-text-primary tabular-nums">' + (activeCompMetric === 'qty' ? Number(metric || 0).toLocaleString('id-ID') + ' pcs' : formatMoney(metric)) + '</strong></article><article class="p-3 rounded-lg bg-surface-2 border border-border-subtle"><span class="text-[10px] text-text-muted">Invoice</span><strong class="block mt-1 text-sm text-text-primary tabular-nums">' + invoices.length.toLocaleString('id-ID') + '</strong></article><article class="p-3 rounded-lg bg-surface-2 border border-border-subtle"><span class="text-[10px] text-text-muted">Target</span><strong class="block mt-1 text-sm text-text-primary tabular-nums">' + (summary.target ? Number(summary.target).toLocaleString('id-ID') + ' pcs' : '—') + '</strong></article><article class="p-3 rounded-lg bg-surface-2 border border-border-subtle"><span class="text-[10px] text-text-muted">Achievement</span><strong class="block mt-1 text-sm text-text-primary tabular-nums">' + (summary.achievement == null ? '—' : summary.achievement.toFixed(1) + '%') + '</strong></article></section><section class="flex flex-col gap-2"><h4 class="font-semibold text-text-primary">Invoice pembentuk metrik</h4>' + invoiceCards + '</section>';
+        drawerContent.innerHTML = '<section class="grid grid-cols-2 gap-2" aria-label="Ringkasan performa Sales"><article class="p-3 rounded-lg bg-surface-2 border border-border-subtle"><span class="text-[10px] text-text-muted">' + metricLabel + '</span><strong class="block mt-1 text-sm text-text-primary tabular-nums">' + (activeCompMetric === 'qty' ? Number(metric || 0).toLocaleString('id-ID') + ' pcs' : formatMoney(metric)) + '</strong></article><article class="p-3 rounded-lg bg-surface-2 border border-border-subtle"><span class="text-[10px] text-text-muted">Invoice</span><strong class="block mt-1 text-sm text-text-primary tabular-nums">' + invoices.length.toLocaleString('id-ID') + '</strong></article><article class="p-3 rounded-lg bg-surface-2 border border-border-subtle"><span class="text-[10px] text-text-muted">Target</span><strong class="block mt-1 text-sm text-text-primary tabular-nums">' + (summary.target == null ? (summary.targetStatus === 'incomplete' ? 'Belum lengkap' : 'Belum ditetapkan') : Number(summary.target).toLocaleString('id-ID') + ' pcs') + '</strong></article><article class="p-3 rounded-lg bg-surface-2 border border-border-subtle"><span class="text-[10px] text-text-muted">Achievement</span><strong class="block mt-1 text-sm text-text-primary tabular-nums">' + (summary.achievement == null ? 'N/A' : summary.achievement.toFixed(1) + '%') + '</strong></article></section><section class="flex flex-col gap-2"><h4 class="font-semibold text-text-primary">Invoice pembentuk metrik</h4>' + invoiceCards + '</section>';
         drawerBackdrop.classList.remove('hidden');
         drawer.classList.remove('hidden');
         requestAnimationFrame(function () { drawer.classList.remove('translate-x-full'); });
@@ -4142,7 +4150,9 @@
         drawerContent.innerHTML = '<section class="flex flex-col gap-3" aria-label="Ringkasan invoice dari dashboard">' +
           '<div class="grid grid-cols-2 gap-3 p-3.5 rounded-lg bg-surface-2 border border-border-subtle text-xs">' +
           '<div><span class="block text-text-muted">PIC Historis</span><strong class="text-text-primary">' + esc(pic.historical) + '</strong></div>' +
-          '<div><span class="block text-text-muted">PIC Sekarang</span><strong class="text-text-primary">' + esc(pic.current) + '</strong></div>' +
+          '<div><span class="block text-text-muted">Pemilik order</span><strong class="text-text-primary">' + esc(pic.order) + '</strong></div>' +
+          '<div><span class="block text-text-muted">Sales penagih</span><strong class="text-text-primary">' + esc(pic.payment) + '</strong></div>' +
+          '<div><span class="block text-text-muted">PIC sekarang</span><strong class="text-text-primary">' + esc(pic.current) + '</strong></div>' +
           '<div><span class="block text-text-muted">Tanggal invoice</span><strong class="text-text-primary">' + esc(formatShortIdDate(invoice.invoice_date || invoice.date)) + '</strong></div>' +
           '<div><span class="block text-text-muted">Tanggal bayar terakhir</span><strong class="text-text-primary">' + esc(formatPaymentDate(invoice.last_payment_date || invoice.lastPaymentDate)) + '</strong></div>' +
           '<div><span class="block text-text-muted">Status</span><strong class="text-text-primary">' + esc(state.status) + '</strong></div>' +
