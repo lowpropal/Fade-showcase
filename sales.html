@@ -2001,6 +2001,7 @@
           endDate: customEndDate
         });
         var pContext = summary.period;
+        var metricAsOf = kpiType === 'outstanding' ? summary.portfolioAsOf : pContext.asOf;
         var drillAttribution = kpiType === 'pembayaran' ? 'payment' : (kpiType === 'outstanding' ? 'current' : 'order');
         var scopedAll = FADE_ENGINE.filterByAttribution(invoices, drillAttribution, 'sales', session.salesName, session.salesName);
         var storeDirectoryBtn = document.getElementById('drillStoreDirectoryBtn');
@@ -2008,11 +2009,10 @@
 
         var baseList = [];
         if (kpiType === 'outstanding') {
-          var portfolioAsOf = summary.portfolioAsOf;
           baseList = scopedAll.filter(function (i) {
             var d = i.invoice_date || i.date || '';
-            var state = FADE_ENGINE.evaluateInvoiceState(i, portfolioAsOf);
-            return d <= portfolioAsOf && (state.isPartial || state.status === 'Terlambat Bayar');
+            var state = FADE_ENGINE.evaluateInvoiceState(i, metricAsOf);
+            return d <= metricAsOf && state.sisa > 0;
           });
         } else if (kpiType === 'pembayaran') {
           baseList = scopedAll.filter(function (i) {
@@ -2038,7 +2038,7 @@
         var m = metaMap[kpiType] || metaMap.outstanding;
 
         document.getElementById('drillTitle').textContent = 'Drill-down KPI: ' + m.title + ' (' + m.val + ')';
-        document.getElementById('drillSubtitle').textContent = 'Periode: ' + filterDateLabel.textContent + ' · Scope: ' + session.salesName + ' (Sales) · ' + baseList.length + ' Invoice Berkontribusi' + (kpiType === 'pembayaran' ? ' · nilai dan tanggal mengikuti ringkasan per invoice, bukan tiap cicilan' : '');
+        document.getElementById('drillSubtitle').textContent = (kpiType === 'outstanding' ? 'Posisi per ' + formatShortIdDate(metricAsOf) : 'Periode: ' + filterDateLabel.textContent) + ' · Scope: ' + session.salesName + ' (Sales) · ' + baseList.length + ' Invoice Berkontribusi' + (kpiType === 'pembayaran' ? ' · nilai dan tanggal mengikuti ringkasan per invoice, bukan tiap cicilan' : '');
         document.getElementById('drillBannerLabel').textContent = m.label;
         document.getElementById('drillBannerValue').textContent = m.val;
         document.getElementById('drillBannerBadge').textContent = m.badge;
@@ -2046,7 +2046,7 @@
 
         var overdueCount = 0, tempoCount = 0;
         baseList.forEach(function (inv) {
-          var st = FADE_ENGINE.evaluateInvoiceState(inv, kpiType === 'outstanding' ? summary.portfolioAsOf : pContext.asOf);
+          var st = FADE_ENGINE.evaluateInvoiceState(inv, metricAsOf);
           if (st.sisa > 0 && st.bisaDitagihkan) overdueCount++;
           else if (st.sisa > 0) tempoCount++;
         });
@@ -2076,13 +2076,13 @@
           document.getElementById('drillRatioHint').textContent = 'Batas ambang risiko maksimal tim sales: 25,0%';
         }
 
-        document.getElementById('drillDatePill').innerHTML = '<span class="material-symbols-outlined text-[15px] text-accent">calendar_today</span><span>' + filterDateLabel.textContent + '</span>';
+        document.getElementById('drillDatePill').innerHTML = '<span class="material-symbols-outlined text-[15px] text-accent">calendar_today</span><span>' + (kpiType === 'outstanding' ? 'Posisi per ' + formatShortIdDate(metricAsOf) : filterDateLabel.textContent) + '</span>';
 
         // Apply drilldown search + category filter
         var q = document.getElementById('drillSearchInput').value.toLowerCase().trim();
         var cat = document.getElementById('drillCategoryFilter').value;
         var filtered = baseList.filter(function (inv) {
-          var st = FADE_ENGINE.evaluateInvoiceState(inv, pContext.asOf);
+          var st = FADE_ENGINE.evaluateInvoiceState(inv, metricAsOf);
           var paid = Number(inv.paidTotal != null ? inv.paidTotal : (inv.paid_total_idr || 0));
           if (cat === 'OUTSTANDING' && st.sisa <= 0) return false;
           if (cat === 'OVERDUE' && st.status !== 'Terlambat Bayar') return false;
@@ -2103,7 +2103,7 @@
           tbody.innerHTML = '<tr><td colspan="10" class="py-8 text-center text-text-muted">Tidak ada invoice berkontribusi untuk filter ini.</td></tr>';
         } else {
           filtered.forEach(function (inv) {
-            var st = FADE_ENGINE.evaluateInvoiceState(inv, pContext.asOf);
+            var st = FADE_ENGINE.evaluateInvoiceState(inv, metricAsOf);
             var paid = Number(inv.paid_total_idr != null ? inv.paid_total_idr : (inv.paidTotal || 0));
             var invId = inv.invoice_id || inv.id || '-';
             var invStore = inv.storeName || inv.store_name || '-';

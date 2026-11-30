@@ -3924,7 +3924,7 @@
           var outstandingList = invoices.filter(function (i) {
             var invDate = i.invoice_date || i.date || '';
             var state = FADE_ENGINE.evaluateInvoiceState(i, portfolioAsOf);
-            return invDate <= portfolioAsOf && (state.isPartial || state.status === 'Terlambat Bayar');
+            return invDate <= portfolioAsOf && state.sisa > 0;
           });
           if (outstandingList.length === 0) {
             drawerContent.innerHTML = '<p class="text-text-muted">Tidak ada invoice outstanding dalam cakupan ini.</p>';
