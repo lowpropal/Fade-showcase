@@ -199,6 +199,7 @@
           id: row.id,
           clientId: row.client_id,
           storeName: row.store_name,
+          salesName: String((row.data || {}).salesName || '').trim().toLocaleLowerCase('id-ID') === 'roland' ? 'Ronald' : ((row.data || {}).salesName || ''),
           salesId: row.sales_id,
           sku: row.sku,
           productName: row.product_name,

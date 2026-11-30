@@ -302,7 +302,7 @@
         id: clientId + ':' + sku + ':' + row._sourceRow,
         clientId: clientId,
         storeName: String(row.nama_toko || '').trim(),
-        salesName: unassignedTemporaryStore ? 'Belum ditentukan' : salesName,
+        salesName: unassignedTemporaryStore ? 'Belum ditentukan' : (salesName.toLocaleLowerCase('id-ID') === 'roland' ? 'Ronald' : salesName),
         salesId: salesId || null,
         sku: sku,
         productName: String(row.nama_produk || '').trim(),
