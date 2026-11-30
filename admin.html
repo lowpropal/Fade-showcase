@@ -3039,6 +3039,13 @@
               if (newRewards.some(function (reward) { return !reward.rewardId || !reward.storeName || !reward.clientId || !/^\d{4}-\d{2}$/.test(reward.sourceInvoiceMonth); })) {
                 throw new Error('Sheet Client_Reward_Tracking memiliki Reward_ID, toko, Client_ID, atau bulan invoice sumber yang tidak valid.');
               }
+              var rewardReferenceIssues = FADE_MASTER_IMPORTER.validateRewardInvoiceReferences(newRewards, result.records.map(function (record) { return record.invoice_id; }));
+              if (rewardReferenceIssues.length) {
+                var rewardReferenceSummary = rewardReferenceIssues.slice(0, 5).map(function (issue) {
+                  return 'baris ' + issue.row + ' (' + issue.rewardId + ') menunjuk invoice ' + issue.invoiceId;
+                }).join('; ');
+                throw new Error('Referensi invoice di Client_Reward_Tracking tidak ditemukan pada Invoice_Collection: ' + rewardReferenceSummary + (rewardReferenceIssues.length > 5 ? '; dan ' + (rewardReferenceIssues.length - 5) + ' referensi lain.' : '.'));
+              }
             }
             var newInvoices = result.records.map(function (r) {
               var productItems = invoiceDetails[r.invoice_id] && invoiceDetails[r.invoice_id].length
@@ -3055,6 +3062,8 @@
                 salesId: r.sales_id,
                 salesName: r.sales_saat_ini || r.sales_name,
                 salesKpi: r.sales_name,
+                salesKpiOrder: r.sales_kpi_order || r.sales_name,
+                salesKpiPembayaran: r.sales_kpi_pembayaran,
                 picPerformance: r.sales_performance || r.sales_name,
                 salesHistoris: r.sales_historis,
                 salesSaatIni: r.sales_saat_ini || r.sales_name,

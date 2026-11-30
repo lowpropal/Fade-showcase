@@ -187,6 +187,8 @@
       salesHistoris: data.salesHistoris || data.sales_historis || data.sales_lama || sName,
       salesSaatIni: data.salesSaatIni || data.sales_saat_ini || sName,
       salesKpi: data.salesKpi || data.sales_kpi || sName,
+      salesKpiOrder: data.salesKpiOrder || data.sales_kpi_order || data.salesKpi || data.sales_kpi || sName,
+      salesKpiPembayaran: data.salesKpiPembayaran || data.sales_kpi_pembayaran || null,
       picPerformance: data.picPerformance || data.pic_performance || data.sales_performance || data.salesKpi || data.sales_kpi || sName,
       productItems: Array.isArray(data.productItems) ? data.productItems : (Array.isArray(data.product_items) ? data.product_items : []),
       productName: (data.productName || data.product_name || 'FADE Products').trim(),

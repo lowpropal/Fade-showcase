@@ -2,7 +2,8 @@
   'use strict';
 
   function normalizeHeader(value) {
-    return String(value == null ? '' : value).toLowerCase().replace(/[\s.\-]+/g, '_').trim();
+    var normalized = String(value == null ? '' : value).toLowerCase().replace(/\([^)]*\)/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+    return normalized === 'sales_saat_ini_pic' || normalized === 'sales_current_pic' ? 'sales_saat_ini' : normalized;
   }
 
   function normalizeName(value) {
@@ -37,7 +38,7 @@
     var header = findHeader(rows, ['invoice_id']);
     if (!header) return rows;
     var salesMap = buildSalesMap(salesList);
-    var salesNameIndex = header.indexes.sales_saat_ini != null ? header.indexes.sales_saat_ini : (header.indexes.sales_kpi != null ? header.indexes.sales_kpi : (header.indexes.sales_name != null ? header.indexes.sales_name : header.indexes.sales));
+    var salesNameIndex = header.indexes.sales_saat_ini != null ? header.indexes.sales_saat_ini : (header.indexes.sales_kpi_order != null ? header.indexes.sales_kpi_order : (header.indexes.sales_kpi != null ? header.indexes.sales_kpi : (header.indexes.sales_name != null ? header.indexes.sales_name : header.indexes.sales)));
     var salesIdIndex = header.indexes.sales_id;
     if (salesNameIndex == null) {
       if (salesIdIndex != null) return rows;
@@ -47,21 +48,33 @@
       salesIdIndex = rows[header.rowIndex].length;
       rows[header.rowIndex][salesIdIndex] = 'Sales_ID';
     }
+    var salesIssues = [];
     for (var i = header.rowIndex + 1; i < rows.length; i++) {
       var row = rows[i];
       if (!row || !row.some(function (value) { return String(value == null ? '' : value).trim() !== ''; })) continue;
       var existingSalesId = String(row[salesIdIndex] == null ? '' : row[salesIdIndex]).trim();
       var mappedExistingId = salesMap.get(normalizeName(existingSalesId));
-      if (mappedExistingId) {
-        row[salesIdIndex] = mappedExistingId;
+      var salesName = normalizeName(row[salesNameIndex]);
+      var mappedCurrentId = salesMap.get(salesName);
+      var existingIdIsKnown = !!mappedExistingId || (existingSalesId && (salesList || []).some(function (sales) { return sales && String(sales.id || '') === existingSalesId; }));
+      var existingCanonicalId = mappedExistingId || (existingIdIsKnown ? existingSalesId : '');
+      if (salesName && !mappedCurrentId) {
+        var columnName = rows[header.rowIndex][salesNameIndex] || 'Sales_Saat_Ini';
+        salesIssues.push('baris ' + (i + 1) + ' ' + String(row[0] || '').trim() + ': kolom "' + String(columnName).replace(/[\r\n]+/g, ' ') + '" berisi PIC "' + String(row[salesNameIndex] || '(kosong)').trim() + '" yang belum cocok dengan akun Sales');
         continue;
       }
-      if (existingSalesId && (salesList || []).some(function (sales) { return sales && String(sales.id || '') === existingSalesId; })) continue;
-      var salesName = normalizeName(row[salesNameIndex]);
-      var salesId = salesMap.get(salesName);
-      if (!salesId) throw new Error('Nama Sales pada Invoice_Collection tidak ditemukan di daftar akun: ' + String(row[salesNameIndex] || '(kosong)'));
-      row[salesIdIndex] = salesId;
+      if (existingIdIsKnown && mappedCurrentId && existingCanonicalId !== mappedCurrentId) {
+        salesIssues.push('baris ' + (i + 1) + ' ' + String(row[0] || '').trim() + ': Sales_ID yang tersedia tidak cocok dengan PIC saat ini "' + String(row[salesNameIndex] || '').trim() + '"');
+        continue;
+      }
+      if (!existingIdIsKnown && !mappedCurrentId) {
+        var missingColumnName = rows[header.rowIndex][salesNameIndex] || 'Sales_Saat_Ini';
+        salesIssues.push('baris ' + (i + 1) + ' ' + String(row[0] || '').trim() + ': kolom "' + String(missingColumnName).replace(/[\r\n]+/g, ' ') + '" kosong dan Sales_ID tidak dikenal');
+        continue;
+      }
+      row[salesIdIndex] = mappedCurrentId || mappedExistingId || existingSalesId;
     }
+    if (salesIssues.length) throw new Error('Validasi PIC Invoice_Collection menemukan ' + salesIssues.length + ' masalah: ' + salesIssues.slice(0, 10).join(' | ') + (salesIssues.length > 10 ? ' | dan ' + (salesIssues.length - 10) + ' masalah lain.' : '.'));
     return rows;
   }
 
@@ -91,6 +104,7 @@
     var salesMap = buildSalesMap(salesList);
     var targets = [];
     var keys = new Set();
+    var issues = [];
     for (var i = header.rowIndex + 1; i < rawRows.length; i++) {
       var row = rawRows[i] || [];
       if (!row.some(function (value) { return String(value == null ? '' : value).trim() !== ''; })) continue;
@@ -98,12 +112,24 @@
       var salesId = salesMap.get(normalizeName(name));
       var period = parseMonth(row[header.indexes.periode]);
       var rawTarget = row[header.indexes.target_pcs];
-      var target = rawTarget == null || String(rawTarget).trim() === '' ? 0 : root.FADE_VALIDATOR.parseNumber(rawTarget);
-      if (!salesId || !period || target == null || target < 0) {
-        throw new Error('Baris ' + (i + 1) + ' di Sales_Monthly memiliki Sales, periode, atau target yang tidak valid.');
+      var rowIssues = [];
+      if (!salesId) rowIssues.push('nama Sales "' + (name || '(kosong)') + '" belum cocok dengan akun yang tersedia');
+      if (!period) rowIssues.push('nilai Periode tidak valid');
+      if (rawTarget == null || String(rawTarget).trim() === '') rowIssues.push('Target_PCS kosong, isi target atau tandai baris sebagai data historis di luar impor target');
+      if (rowIssues.length) {
+        issues.push('baris ' + (i + 1) + (name ? ' (' + name + (period ? ', ' + period : '') + ')' : '') + ': ' + rowIssues.join('; '));
+        continue;
+      }
+      var target = root.FADE_VALIDATOR.parseNumber(rawTarget);
+      if (target == null || target < 0) {
+        issues.push('baris ' + (i + 1) + ' (' + name + ', ' + period + '): Target_PCS harus berupa angka nol atau lebih');
+        continue;
       }
       var key = salesId + '|' + period;
-      if (keys.has(key)) throw new Error('Target ganda untuk ' + name + ' pada ' + period + '.');
+      if (keys.has(key)) {
+        issues.push('baris ' + (i + 1) + ': target ganda untuk ' + name + ' pada ' + period);
+        continue;
+      }
       keys.add(key);
       function metric(headerName) {
         var index = header.indexes[headerName];
@@ -128,6 +154,7 @@
         }
       });
     }
+    if (issues.length) throw new Error('Validasi Sales_Monthly menemukan ' + issues.length + ' masalah: ' + issues.slice(0, 12).join(' | ') + (issues.length > 12 ? ' | dan ' + (issues.length - 12) + ' masalah lain.' : '.'));
     if (!targets.length) throw new Error('Sheet Sales_Monthly tidak memuat target yang dapat diimpor.');
     return targets;
   }
@@ -136,11 +163,16 @@
     if (!Array.isArray(rawRows)) throw new Error('Sheet tidak terbaca.');
     var header = findHeader(rawRows, requiredHeaders);
     if (!header) throw new Error('Header sheet tidak sesuai dengan Master FADE.');
-    return rawRows.slice(header.rowIndex + 1).filter(function (row) {
+    return rawRows.slice(header.rowIndex + 1).map(function (row, offset) {
+      return { row: row, sourceRow: header.rowIndex + offset + 2 };
+    }).filter(function (entry) {
+      var row = entry.row;
       return row && row.some(function (value) { return String(value == null ? '' : value).trim() !== ''; });
-    }).map(function (row) {
+    }).map(function (entry) {
+      var row = entry.row;
       var item = {};
       Object.keys(header.indexes).forEach(function (key) { item[key] = row[header.indexes[key]]; });
+      item._sourceRow = entry.sourceRow;
       return item;
     });
   }
@@ -209,20 +241,24 @@
         });
       });
     }
-    return rows.map(function (row, rowIndex) {
+    var salesIssues = [];
+    var parsedRows = rows.map(function (row) {
       var clientId = String(row.client_id || '').trim();
       var sku = String(row.sku || '').trim();
       var salesName = String(row.sales_saat_ini || '').trim();
       var salesId = salesByName.get(normalizeName(salesName));
       var unassignedTemporaryStore = /^TMP[-_]/i.test(clientId) && !salesName;
-      if (!salesId && !unassignedTemporaryStore) throw new Error('Sales_Saat_Ini tidak cocok dengan akun pada baris ' + (rowIndex + 1) + ': ' + (salesName || '(kosong)'));
+      if (!salesId && !unassignedTemporaryStore) {
+        salesIssues.push('baris ' + row._sourceRow + ' (' + clientId + '): kolom "Sales_Saat_Ini_PIC" berisi PIC "' + (salesName || '(kosong)') + '" yang belum cocok dengan akun Sales');
+        return null;
+      }
       var quantities = [row.qty_titip, row.qty_terbayar, row.qty_retur_rusak, row.qty_sisa];
       if (quantities.some(function (value) { return value != null && String(value).trim() !== '' && (!Number.isFinite(Number(value)) || Number(value) < 0); })) {
-        throw new Error('Qty Consignment tidak valid pada baris ' + (rowIndex + 1) + '.');
+        throw new Error('Consignment_Saldo baris ' + row._sourceRow + ': Qty_Titip, Qty_Terbayar, Qty_Retur_Rusak, dan Qty_Sisa harus berupa angka nol atau lebih.');
       }
       var storeSummary = storeSummaryByClient.get(clientId) || {};
       return {
-        id: clientId + ':' + sku + ':' + (rowIndex + 1),
+        id: clientId + ':' + sku + ':' + row._sourceRow,
         clientId: clientId,
         storeName: String(row.nama_toko || '').trim(),
         salesName: unassignedTemporaryStore ? 'Belum ditentukan' : salesName,
@@ -248,7 +284,30 @@
         temporaryStoreId: /^TMP[-_]/i.test(clientId),
         source: 'FADE_Master_Consignment_FINAL'
       };
-    }).filter(function (row) { return row.clientId && row.sku && row.storeName; });
+    }).filter(function (row) { return row && row.clientId && row.sku && row.storeName; });
+    if (salesIssues.length) throw new Error('Validasi PIC Consignment_Saldo menemukan ' + salesIssues.length + ' masalah: ' + salesIssues.slice(0, 10).join(' | ') + (salesIssues.length > 10 ? ' | dan ' + (salesIssues.length - 10) + ' masalah lain.' : '.'));
+    return parsedRows;
+  }
+
+  function validateRewardInvoiceReferences(rewards, invoiceIds) {
+    var knownInvoices = invoiceIds instanceof Set ? invoiceIds : new Set(invoiceIds || []);
+    var issues = [];
+    (rewards || []).forEach(function (reward, index) {
+      var refs = [];
+      if (reward.primaryInvoiceId) refs.push(reward.primaryInvoiceId);
+      String(reward.relatedInvoiceIds || '').split(/[;,\n|]+/).forEach(function (value) {
+        var id = value.trim();
+        if (id) refs.push(id);
+      });
+      Array.from(new Set(refs)).forEach(function (invoiceId) {
+        if (!knownInvoices.has(invoiceId)) issues.push({
+          row: index + 2,
+          rewardId: reward.rewardId || '(Reward_ID kosong)',
+          invoiceId: invoiceId
+        });
+      });
+    });
+    return issues;
   }
 
   root.FADE_MASTER_IMPORTER = {
@@ -256,6 +315,7 @@
     parseSalesTargets: parseSalesTargets,
     parseInvoiceDetails: parseInvoiceDetails,
     parseProductSummary: parseProductSummary,
-    parseConsignmentBalances: parseConsignmentBalances
+    parseConsignmentBalances: parseConsignmentBalances,
+    validateRewardInvoiceReferences: validateRewardInvoiceReferences
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

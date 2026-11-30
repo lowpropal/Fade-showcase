@@ -41,6 +41,16 @@
       exclude: ['id']
     },
     {
+      key: 'sales_kpi_order',
+      mandatory: false,
+      aliases: ['sales_kpi_order', 'kpi_sales_order']
+    },
+    {
+      key: 'sales_kpi_pembayaran',
+      mandatory: false,
+      aliases: ['sales_kpi_pembayaran', 'kpi_sales_pembayaran']
+    },
+    {
       key: 'sales_name',
       mandatory: true,
       aliases: ['sales_name', 'sales_kpi', 'sales', 'penjual', 'nama_sales'],
@@ -139,7 +149,8 @@
 
   function normalizeStr(s) {
     if (s == null) return '';
-    return String(s).toLowerCase().replace(/[\s\.\-]+/g, '_').trim();
+    var normalized = String(s).toLowerCase().replace(/\([^)]*\)/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+    return normalized === 'sales_saat_ini_pic' || normalized === 'sales_current_pic' ? 'sales_saat_ini' : normalized;
   }
 
   function matchColumn(headerName) {
@@ -300,13 +311,15 @@
         invoice_date: invDate,
         store_name: String(raw.store_name || raw.store_id || '').trim(),
         store_id: raw.store_id ? String(raw.store_id).trim() : null,
-        sales_name: String(raw.sales_name || raw.sales_id || '').trim(),
+        sales_name: String(raw.sales_kpi_order || raw.sales_name || raw.sales_id || '').trim(),
         sales_historis: raw.sales_historis ? String(raw.sales_historis).trim() : null,
-        sales_saat_ini: raw.sales_saat_ini ? String(raw.sales_saat_ini).trim() : String(raw.sales_name || '').trim(),
+        sales_saat_ini: raw.sales_saat_ini ? String(raw.sales_saat_ini).trim() : String(raw.sales_kpi_order || raw.sales_name || '').trim(),
+        sales_kpi_order: raw.sales_kpi_order ? String(raw.sales_kpi_order).trim() : String(raw.sales_name || '').trim(),
+        sales_kpi_pembayaran: raw.sales_kpi_pembayaran ? String(raw.sales_kpi_pembayaran).trim() : null,
         account_status: raw.account_status ? String(raw.account_status).trim() : null,
         partner_type: raw.partner_type ? String(raw.partner_type).trim() : null,
         qty_free: Validator.parseNumber(raw.qty_free) || 0,
-        sales_performance: raw.sales_performance ? String(raw.sales_performance).trim() : null,
+        sales_performance: raw.sales_performance ? String(raw.sales_performance).trim() : String(raw.sales_saat_ini || raw.sales_kpi_order || '').trim(),
         sales_id: raw.sales_id ? String(raw.sales_id).trim() : null,
         product_name: raw.product_name ? String(raw.product_name).trim() : null,
         qty: qty,
