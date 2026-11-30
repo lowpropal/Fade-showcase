@@ -333,7 +333,7 @@
               <span id="kpiPembayaranVal" class="text-[15px] sm:text-2xl lg:text-3xl font-bold text-text-primary tabular-nums tracking-tight whitespace-nowrap">Rp --</span>
             </div>
             <div class="mt-3 flex items-center gap-1.5 min-w-0">
-              <span class="min-w-0 text-[11px] sm:text-xs leading-snug text-status-success font-medium whitespace-normal break-words"><span id="kpiPembayaranSub">dari 0 item terjual</span><span class="mt-1 block text-[10px] sm:text-[11px] text-text-muted font-normal"><span id="kpiPembayaranSendiri" class="block">Ditagih sendiri Rp 0</span><span id="kpiPembayaranLimpahan" class="block">Hasil limpahan Rp 0</span></span></span>
+              <span class="min-w-0 text-[11px] sm:text-xs leading-snug text-text-secondary font-medium whitespace-normal break-words"><span class="block text-text-muted">Total terbayar dari invoice dengan tanggal bayar terakhir di periode</span><span id="kpiPembayaranSub" class="block mt-1">Penjualan periode: 0 item terjual</span><span class="mt-1 block text-[10px] sm:text-[11px] text-text-muted font-normal"><span id="kpiPembayaranSendiri" class="block">Ditagih sendiri Rp 0</span><span id="kpiPembayaranLimpahan" class="block">Hasil limpahan Rp 0</span></span></span>
             </div>
           </div>
 
@@ -343,6 +343,7 @@
               <span class="text-[11px] sm:text-xs font-semibold text-text-muted uppercase sm:tracking-wider whitespace-nowrap">Outstanding</span>
               <span class="text-text-muted group-hover:text-accent transition-colors font-medium text-xs shrink-0"><span class="hidden sm:inline">↗ Detail</span><span class="sm:hidden text-xs">↗</span></span>
             </div>
+            <p class="mt-1 text-[10px] text-text-muted">Saldo PIC sekarang per <span id="kpiOutstandingAsOf">tanggal posisi</span></p>
             <button id="kpiBisaDitagihSub" type="button" class="mt-2 flex flex-col items-start gap-1 text-left hover:text-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent rounded-md transition-colors" title="Lihat piutang jatuh tempo yang siap ditagih">
               <span class="text-[11px] sm:text-xs font-semibold text-status-danger">Piutang Jatuh Tempo · Siap Ditagih</span>
               <span id="kpiBisaDitagihVal" class="text-xl sm:text-2xl lg:text-3xl font-bold text-status-danger tabular-nums tracking-tight">Rp --</span>
@@ -507,14 +508,13 @@
           <div class="w-full flex flex-col p-5 sm:p-6 rounded-xl bg-surface-1 border border-border-subtle shadow-sm">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
               <div>
-                <h2 class="text-base font-semibold text-text-primary tracking-tight">Status Pembayaran</h2>
-                <p id="chartStatusSub" class="text-xs text-text-muted mt-0.5">Distribusi dari total invoice periode ini</p>
+                <h2 class="text-base font-semibold text-text-primary tracking-tight">Status Tagihan</h2>
+                <p id="chartStatusSub" class="text-xs text-text-muted mt-0.5">Status semua invoice pada scope PIC sekarang</p>
               </div>
               <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-text-muted">
-                <span class="tabular-nums"><span id="chartStatusTotalInv" class="text-text-primary font-medium">--</span> total invoice</span>
+                <span class="tabular-nums"><span id="chartStatusTotalInv" class="text-text-primary font-medium">--</span> invoice dalam cakupan</span>
                 <span>·</span>
-                <span class="tabular-nums">Pembayaran masuk ÷ tagihan periode <span id="chartStatusCollectedRate" class="text-status-success font-medium">--%</span></span>
-                <span class="text-[10px] text-text-muted">Pembayaran dihitung menurut tanggal bayar, tagihan menurut tanggal terbit; rasio bisa melebihi 100%.</span>
+                <span class="tabular-nums">Posisi per <span id="chartStatusAsOf" class="text-text-primary font-medium">tanggal posisi</span></span>
               </div>
             </div>
 
@@ -529,7 +529,7 @@
                   </span>
                   <span id="chartPayLunasPct" class="text-text-muted font-medium tabular-nums">(0%)</span>
                 </div>
-                <div id="chartPayLunasText" class="text-base sm:text-lg font-semibold text-text-primary tabular-nums">Rp 0</div>
+                <div id="chartPayLunasText" class="text-base sm:text-lg font-semibold text-text-primary tabular-nums">0 invoice</div>
                 <div class="w-full h-1.5 rounded-full bg-surface-2 overflow-hidden">
                   <div id="chartPayLunasBar" class="h-full rounded-full bg-status-success transition-all duration-500" style="width: 0%;"></div>
                 </div>
@@ -544,7 +544,7 @@
                   </span>
                   <span id="chartPaySebagianPct" class="text-text-muted font-medium tabular-nums">(0%)</span>
                 </div>
-                <div id="chartPaySebagianText" class="text-base sm:text-lg font-semibold text-text-primary tabular-nums">Rp 0</div>
+                <div id="chartPaySebagianText" class="text-base sm:text-lg font-semibold text-text-primary tabular-nums">0 invoice</div>
                 <div class="w-full h-1.5 rounded-full bg-surface-2 overflow-hidden">
                   <div id="chartPaySebagianBar" class="h-full rounded-full bg-status-warning transition-all duration-500" style="width: 0%;"></div>
                 </div>
@@ -559,7 +559,7 @@
                   </span>
                   <span id="chartPayTerlambatPct" class="text-text-muted font-medium tabular-nums">(0%)</span>
                 </div>
-                <div id="chartPayTerlambatText" class="text-base sm:text-lg font-semibold text-text-primary tabular-nums">Rp 0</div>
+                <div id="chartPayTerlambatText" class="text-base sm:text-lg font-semibold text-text-primary tabular-nums">0 invoice</div>
                 <div class="w-full h-1.5 rounded-full bg-surface-2 overflow-hidden">
                   <div id="chartPayTerlambatBar" class="h-full rounded-full bg-status-danger transition-all duration-500" style="width: 0%;"></div>
                 </div>
@@ -574,7 +574,7 @@
                   </span>
                   <span id="chartPayTempoPct" class="text-text-muted font-medium tabular-nums">(0%)</span>
                 </div>
-                <div id="chartPayTempoText" class="text-base sm:text-lg font-semibold text-text-primary tabular-nums">Rp 0</div>
+                <div id="chartPayTempoText" class="text-base sm:text-lg font-semibold text-text-primary tabular-nums">0 invoice</div>
                 <div class="w-full h-1.5 rounded-full bg-surface-2 overflow-hidden">
                   <div id="chartPayTempoBar" class="h-full rounded-full bg-status-neutral transition-all duration-500" style="width: 0%;"></div>
                 </div>
@@ -2105,7 +2105,7 @@
         document.getElementById('kpiQtyVal').textContent = summary.totalQty.toLocaleString('id-ID') + ' pcs';
         document.getElementById('kpiRevenueVal').textContent = 'Rp ' + summary.revenue.toLocaleString('id-ID');
         document.getElementById('kpiPembayaranVal').textContent = 'Rp ' + summary.pembayaranMasuk.toLocaleString('id-ID');
-        document.getElementById('kpiPembayaranSub').textContent = 'dari ' + summary.qtyItemTerjual.toLocaleString('id-ID') + ' item terjual';
+        document.getElementById('kpiPembayaranSub').textContent = 'Penjualan periode: ' + summary.qtyItemTerjual.toLocaleString('id-ID') + ' item terjual';
         document.getElementById('kpiPembayaranSendiri').textContent = 'Ditagih sendiri Rp ' + summary.pembayaranOrderSendiri.toLocaleString('id-ID');
         document.getElementById('kpiPembayaranLimpahan').textContent = 'Hasil limpahan Rp ' + summary.pembayaranLimpahan.toLocaleString('id-ID');
         document.getElementById('kpiOutstandingVal').textContent = 'Rp ' + summary.totalOutstanding.toLocaleString('id-ID');
@@ -2123,7 +2123,7 @@
         }
 
         document.getElementById('kpiInvoicesVal').textContent = summary.totalDataTerinput.toLocaleString('id-ID') + ' Invoice';
-        document.getElementById('kpiInvoicesSub').textContent = summary.tokoUnikCount + ' Toko Unik Terlayani';
+        document.getElementById('kpiInvoicesSub').textContent = summary.tokoUnikCount + ' toko dari invoice periode terpilih';
 
         renderAdminAnalytics(summary, invoices);
         if (session.role === 'admin' || session.role === 'sales_manager') {
@@ -2148,41 +2148,34 @@
         }
 
         var elStatusSub = document.getElementById('chartStatusSub');
-        if (elStatusSub) elStatusSub.textContent = 'Distribusi ' + summary.currentPicInvoiceCount + ' invoice pada scope PIC saat ini';
+        var statusCounts = summary.currentPicStatusInvoiceCounts || { lunas: 0, sebagian: 0, terlambat: 0, belumJatuhTempo: 0 };
+        var statusTotal = summary.currentPicInvoicePortfolioCount || 0;
+        var asOfLabel = formatShortIdDate(summary.portfolioAsOf);
+        if (elStatusSub) elStatusSub.textContent = 'Semua invoice milik PIC sekarang sampai snapshot data';
+        var elStatusAsOf = document.getElementById('chartStatusAsOf');
+        if (elStatusAsOf) elStatusAsOf.textContent = asOfLabel;
+        var elOutstandingAsOf = document.getElementById('kpiOutstandingAsOf');
+        if (elOutstandingAsOf) elOutstandingAsOf.textContent = asOfLabel;
 
-        var lunasVal = summary.currentPicPembayaranMasuk || 0;
-        var terlambatVal = summary.bisaDitagihkan || 0;
-        var tempoVal = summary.belumJatuhTempo || 0;
-        var totalBase = Math.max(1, lunasVal + terlambatVal + tempoVal);
-        var sebagianVal = Math.max(0, summary.currentPicNilaiInvoice - lunasVal - summary.totalOutstanding);
-        if (sebagianVal > 0) totalBase = Math.max(1, summary.currentPicNilaiInvoice);
-
-        var lunasPct = ((lunasVal / totalBase) * 100).toFixed(1);
-        var sebagianPct = ((sebagianVal / totalBase) * 100).toFixed(1);
-        var terlambatPct = ((terlambatVal / totalBase) * 100).toFixed(1);
-        var tempoPct = ((tempoVal / totalBase) * 100).toFixed(1);
-
-        var setBar = function (textId, barId, pctId, val, pct) {
+        var statusItems = [
+          ['chartPayLunasText', 'chartPayLunasBar', 'chartPayLunasPct', statusCounts.lunas],
+          ['chartPaySebagianText', 'chartPaySebagianBar', 'chartPaySebagianPct', statusCounts.sebagian],
+          ['chartPayTerlambatText', 'chartPayTerlambatBar', 'chartPayTerlambatPct', statusCounts.terlambat],
+          ['chartPayTempoText', 'chartPayTempoBar', 'chartPayTempoPct', statusCounts.belumJatuhTempo]
+        ];
+        var setStatusCount = function (textId, barId, pctId, count) {
+          var pct = statusTotal > 0 ? (count / statusTotal) * 100 : 0;
           var t = document.getElementById(textId);
           var b = document.getElementById(barId);
-          var p = pctId ? document.getElementById(pctId) : null;
-          if (t) t.textContent = 'Rp ' + (val / 1000000).toLocaleString('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' jt';
-          if (p) p.textContent = '(' + pct.replace('.', ',') + '%)';
-          if (b) b.style.width = (val > 0 ? Math.min(100, Math.max(2, Number(pct))) : 0) + '%';
+          var p = document.getElementById(pctId);
+          if (t) t.textContent = count.toLocaleString('id-ID') + ' invoice';
+          if (p) p.textContent = '(' + pct.toLocaleString('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + '%)';
+          if (b) b.style.width = (count > 0 ? Math.min(100, Math.max(2, pct)) : 0) + '%';
         };
-
-        setBar('chartPayLunasText', 'chartPayLunasBar', 'chartPayLunasPct', lunasVal, lunasPct);
-        setBar('chartPaySebagianText', 'chartPaySebagianBar', 'chartPaySebagianPct', sebagianVal, sebagianPct);
-        setBar('chartPayTerlambatText', 'chartPayTerlambatBar', 'chartPayTerlambatPct', terlambatVal, terlambatPct);
-        setBar('chartPayTempoText', 'chartPayTempoBar', 'chartPayTempoPct', tempoVal, tempoPct);
+        statusItems.forEach(function (item) { setStatusCount(item[0], item[1], item[2], item[3]); });
 
         var elTotalInv = document.getElementById('chartStatusTotalInv');
-        if (elTotalInv) elTotalInv.textContent = summary.currentPicInvoiceCount || 0;
-        var elCollectedRate = document.getElementById('chartStatusCollectedRate');
-        if (elCollectedRate) {
-          var rate = summary.currentPicNilaiInvoice > 0 ? ((lunasVal / summary.currentPicNilaiInvoice) * 100).toFixed(1) : '0';
-          elCollectedRate.textContent = rate.replace('.', ',') + '%';
-        }
+        if (elTotalInv) elTotalInv.textContent = statusTotal.toLocaleString('id-ID');
 
         renderNotifications(invoices);
       }
@@ -3925,18 +3918,19 @@
         drawerContent.innerHTML = '';
 
         if (kpiType === 'outstanding') {
+          var portfolioAsOf = '2026-11-22';
           drawerTitle.textContent = 'Rincian Invoice Outstanding';
-          drawerSubtitle.textContent = 'Daftar invoice dengan sisa tagihan per ' + pContext.asOf;
+          drawerSubtitle.textContent = 'Saldo PIC sekarang · posisi per ' + portfolioAsOf;
           var outstandingList = invoices.filter(function (i) {
             var invDate = i.invoice_date || i.date || '';
-            var state = FADE_ENGINE.evaluateInvoiceState(i, pContext.asOf);
-            return invDate <= pContext.asOf && (state.isPartial || state.status === 'Terlambat Bayar');
+            var state = FADE_ENGINE.evaluateInvoiceState(i, portfolioAsOf);
+            return invDate <= portfolioAsOf && (state.isPartial || state.status === 'Terlambat Bayar');
           });
           if (outstandingList.length === 0) {
             drawerContent.innerHTML = '<p class="text-text-muted">Tidak ada invoice outstanding dalam cakupan ini.</p>';
           } else {
             outstandingList.forEach(function (inv) {
-              var st = FADE_ENGINE.evaluateInvoiceState(inv, pContext.asOf);
+              var st = FADE_ENGINE.evaluateInvoiceState(inv, portfolioAsOf);
               var card = document.createElement('div');
               card.className = 'p-3 rounded-lg bg-surface-2 border border-border-subtle flex flex-col gap-1.5 transition-colors hover:border-accent/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent active:border-accent/60';
               card.tabIndex = 0;

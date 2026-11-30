@@ -233,16 +233,24 @@
       if (paid > 0 && lastPay && lastPay >= pContext.dari && lastPay <= paymentRangeEnd) currentPicPayments += paid;
     });
 
-    // Outstanding evaluation as of pContext.asOf
+    // Outstanding and status describe the latest loaded portfolio snapshot, not the selected KPI period.
+    var portfolioAsOf = snapshot;
     var bisaDitagihkan = 0;
     var belumJatuhTempo = 0;
     var invoiceOutstandingCount = 0;
     var invoiceTerlambatCount = 0;
+    var currentPicInvoicePortfolioCount = 0;
+    var statusInvoiceCounts = { lunas: 0, sebagian: 0, terlambat: 0, belumJatuhTempo: 0 };
 
     currentPicInvoices.forEach(function (i) {
       var invDate = i.invoice_date || i.date || i.tanggal || i.d;
-      if (invDate <= pContext.asOf) {
-        var st = evaluateInvoiceState(i, pContext.asOf);
+      if (invDate <= portfolioAsOf) {
+        currentPicInvoicePortfolioCount++;
+        var st = evaluateInvoiceState(i, portfolioAsOf);
+        if (st.sisa <= 0) statusInvoiceCounts.lunas++;
+        else if (st.isPartial) statusInvoiceCounts.sebagian++;
+        else if (st.status === 'Terlambat Bayar') statusInvoiceCounts.terlambat++;
+        else statusInvoiceCounts.belumJatuhTempo++;
         if (st.sisa > 0) {
           invoiceOutstandingCount++;
           if (st.bisaDitagihkan) {
@@ -348,6 +356,9 @@
       totalPembayaranInvoicesInScope: paymentInvoices.length,
       totalCurrentPicInvoicesInScope: currentPicInvoices.length,
       currentPicInvoiceCount: currentPicInvoicesInRange.length,
+      currentPicInvoicePortfolioCount: currentPicInvoicePortfolioCount,
+      currentPicStatusInvoiceCounts: statusInvoiceCounts,
+      portfolioAsOf: portfolioAsOf,
       currentPicNilaiInvoice: currentPicInvoiceValue,
       currentPicPembayaranMasuk: currentPicPayments,
       bisaDitagihkan: bisaDitagihkan,
