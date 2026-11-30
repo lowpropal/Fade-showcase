@@ -4053,8 +4053,9 @@
         var performanceAttribution = activeCompMetric === 'pembayaran' ? 'payment' : (activeCompMetric === 'outstanding' ? 'current' : 'order');
         var invoices = FADE_ENGINE.filterByAttribution(allInvoices, performanceAttribution, session.role, session.salesName, salesName).filter(function (invoice) {
           var date = invoice.invoice_date || invoice.date || '';
-          var state = FADE_ENGINE.evaluateInvoiceState(invoice, pContext.asOf);
-          if (activeCompMetric === 'outstanding') return date <= pContext.asOf && state.sisa > 0;
+          var outstandingAsOf = summary.portfolioAsOf;
+          var state = FADE_ENGINE.evaluateInvoiceState(invoice, activeCompMetric === 'outstanding' ? outstandingAsOf : pContext.asOf);
+          if (activeCompMetric === 'outstanding') return date <= outstandingAsOf && state.sisa > 0;
           if (activeCompMetric === 'pembayaran') {
             var paid = Number(invoice.paid_total_idr != null ? invoice.paid_total_idr : (invoice.paidTotal != null ? invoice.paidTotal : (invoice.terbayar || 0)));
             var lastPayment = invoice.last_payment_date || invoice.lastPaymentDate || '';
@@ -4072,10 +4073,10 @@
         var metricLabel = activeCompMetric === 'qty' ? 'Qty' : activeCompMetric === 'revenue' ? 'Nilai Invoice' : activeCompMetric === 'pembayaran' ? 'Pembayaran' : 'Outstanding';
         var formatMoney = function (value) { return 'Rp ' + Number(value || 0).toLocaleString('id-ID'); };
         drawerTitle.textContent = 'Performa Sales · ' + salesName;
-        drawerSubtitle.textContent = (activeCompMetric === 'outstanding' ? 'Posisi per ' + pContext.asOf : 'Periode ' + pContext.label) + ' · ' + invoices.length + ' invoice pembentuk ' + metricLabel.toLowerCase();
+        drawerSubtitle.textContent = (activeCompMetric === 'outstanding' ? 'Posisi per ' + summary.portfolioAsOf : 'Periode ' + pContext.label) + ' · ' + invoices.length + ' invoice pembentuk ' + metricLabel.toLowerCase();
         var invoiceCards = invoices.length ? invoices.map(function (invoice) {
           var id = invoice.invoice_id || invoice.id || '';
-          var state = FADE_ENGINE.evaluateInvoiceState(invoice, pContext.asOf);
+          var state = FADE_ENGINE.evaluateInvoiceState(invoice, activeCompMetric === 'outstanding' ? summary.portfolioAsOf : pContext.asOf);
           var invoiceDate = invoice.invoice_date || invoice.date || '-';
           var lastPaymentDate = invoice.last_payment_date || invoice.lastPaymentDate || '';
           var contribution = activeCompMetric === 'qty' ? Number(invoice.qty || 0).toLocaleString('id-ID') + ' pcs' : activeCompMetric === 'pembayaran' ? formatMoney(invoice.paid_total_idr != null ? invoice.paid_total_idr : invoice.paidTotal) : activeCompMetric === 'outstanding' ? formatMoney(state.sisa) : formatMoney(state.revenue);
