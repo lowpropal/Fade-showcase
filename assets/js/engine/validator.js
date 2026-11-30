@@ -121,10 +121,13 @@
     }
 
     // 4. Sales Name & ID
-    var salesName = record.sales_name;
+    var salesName = record.sales_name || record.sales_kpi_order;
     var salesId = record.sales_id;
     if (!salesName && !salesId) {
       errors.push({ field: 'sales_name', type: 'MISSING_SALES', message: 'Missing required Sales_Name / Sales_ID' });
+    }
+    if (!record.sales_kpi_order || String(record.sales_kpi_order).trim() === '') {
+      errors.push({ field: 'sales_kpi_order', type: 'MISSING_ORDER_SALES', message: 'Sales_KPI_Order wajib diisi agar atribusi penjualan tidak berpindah ke PIC saat ini.' });
     }
     if (salesId && salesDirectory && salesDirectory.length > 0) {
       if (salesDirectory.indexOf(String(salesId).trim()) < 0) {

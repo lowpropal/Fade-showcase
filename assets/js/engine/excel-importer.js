@@ -42,7 +42,7 @@
     },
     {
       key: 'sales_kpi_order',
-      mandatory: false,
+      mandatory: true,
       aliases: ['sales_kpi_order', 'kpi_sales_order']
     },
     {
@@ -52,13 +52,13 @@
     },
     {
       key: 'sales_name',
-      mandatory: true,
+      mandatory: false,
       aliases: ['sales_name', 'sales_kpi', 'sales', 'penjual', 'nama_sales'],
       exclude: ['id']
     },
     {
       key: 'sales_saat_ini',
-      mandatory: false,
+      mandatory: true,
       aliases: ['sales_saat_ini', 'pic_sekarang', 'sales_current'],
       exclude: ['id']
     },
@@ -267,6 +267,18 @@
 
     var hIdx = detection.headerRowIndex;
     var mapping = detection.columnMapping;
+    var missingAttributionColumns = [
+      ['sales_kpi_order', 'Sales_KPI_Order'],
+      ['sales_saat_ini', 'Sales_Saat_Ini (PIC saat ini)']
+    ].filter(function (entry) { return mapping[entry[0]] == null; });
+    if (missingAttributionColumns.length) {
+      return {
+        success: false,
+        error: 'Kolom wajib untuk atribusi order tidak ditemukan: ' + missingAttributionColumns.map(function (entry) { return entry[1]; }).join(', ') + '.',
+        records: [],
+        totalRows: rawRows.length
+      };
+    }
     var dataRows = rawRows.slice(hIdx + 1);
 
     var rawRecords = [];
@@ -313,8 +325,8 @@
         store_id: raw.store_id ? String(raw.store_id).trim() : null,
         sales_name: String(raw.sales_kpi_order || raw.sales_name || raw.sales_id || '').trim(),
         sales_historis: raw.sales_historis ? String(raw.sales_historis).trim() : null,
-        sales_saat_ini: raw.sales_saat_ini ? String(raw.sales_saat_ini).trim() : String(raw.sales_kpi_order || raw.sales_name || '').trim(),
-        sales_kpi_order: raw.sales_kpi_order ? String(raw.sales_kpi_order).trim() : String(raw.sales_name || '').trim(),
+        sales_saat_ini: String(raw.sales_saat_ini || '').trim(),
+        sales_kpi_order: String(raw.sales_kpi_order || '').trim(),
         sales_kpi_pembayaran: raw.sales_kpi_pembayaran ? String(raw.sales_kpi_pembayaran).trim() : null,
         account_status: raw.account_status ? String(raw.account_status).trim() : null,
         partner_type: raw.partner_type ? String(raw.partner_type).trim() : null,
