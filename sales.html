@@ -285,7 +285,7 @@
               <span id="kpiPembayaranVal" class="text-[15px] sm:text-2xl lg:text-3xl font-bold text-text-primary tabular-nums tracking-tight whitespace-nowrap">Rp --</span>
             </div>
             <div class="mt-3 flex items-center gap-1.5 min-w-0">
-              <span class="min-w-0 text-[11px] sm:text-xs leading-snug text-text-secondary font-medium whitespace-normal break-words"><span class="block text-text-muted">Total terbayar dari invoice dengan tanggal bayar terakhir di periode</span><span id="kpiPembayaranSub" class="block mt-1">Penjualan periode: 0 item terjual</span><span class="mt-1 block text-[10px] sm:text-[11px] text-text-muted font-normal"><span id="kpiPembayaranSendiri" class="block">Ditagih sendiri Rp 0</span><span id="kpiPembayaranLimpahan" class="block">Hasil limpahan Rp 0</span></span></span>
+              <span class="min-w-0 text-[11px] sm:text-xs leading-snug text-text-secondary font-medium whitespace-normal break-words"><span class="block text-text-muted">Total terbayar per invoice yang terakhir dibayar pada periode ini; bukan kas masuk pasti per bulan karena tanggal dan nilai tiap cicilan belum tersedia.</span><span id="kpiPembayaranSub" class="block mt-1">Penjualan periode: 0 item terjual</span><span class="mt-1 block text-[10px] sm:text-[11px] text-text-muted font-normal"><span id="kpiPembayaranSendiri" class="block">Ditagih sendiri Rp 0</span><span id="kpiPembayaranLimpahan" class="block">Hasil limpahan Rp 0</span><span class="block mt-1">Kategori mengikuti PIC penagih pada invoice, bukan rincian tiap cicilan.</span></span></span>
             </div>
           </div>
 
@@ -1804,8 +1804,10 @@
         });
         var rewardRows = (FADE_STORE.getRewards() || []).filter(function (reward) {
           var rewardStoreId = String(reward.storeId || reward.store_id || reward.clientId || reward.client_id || '').trim();
-          if (selectedStore.id) return rewardStoreId === selectedStore.id;
-          return String(reward.storeName || '').trim().toLocaleLowerCase('id-ID') === selectedName.toLocaleLowerCase('id-ID');
+          var sameStore = selectedStore.id ? rewardStoreId === selectedStore.id : String(reward.storeName || '').trim().toLocaleLowerCase('id-ID') === selectedName.toLocaleLowerCase('id-ID');
+          if (!sameStore) return false;
+          var refs = [reward.primaryInvoiceId].concat(String(reward.relatedInvoiceIds || '').split(/[;,|\s]+/)).map(function (id) { return String(id || '').trim(); });
+          return selectedInvoices.some(function (inv) { return refs.indexOf(String(inv.invoice_id || inv.id || '')) >= 0; });
         });
         var history = Object.keys(monthly).sort().reverse().map(function (month) { var row = monthly[month]; return '<tr><td class="p-2.5 text-text-primary">' + esc(month) + '</td><td class="p-2.5 text-right">' + row.count + '</td><td class="p-2.5 text-right">' + row.qty.toLocaleString('id-ID') + ' pcs</td><td class="p-2.5 text-right">Rp ' + row.total.toLocaleString('id-ID') + '</td></tr>'; }).join('');
         var invoiceRows = selectedInvoices.map(function (inv) { var id = inv.invoice_id || inv.id; var state = FADE_ENGINE.evaluateInvoiceState(inv, asOf); return '<tr><td class="p-2.5 font-mono text-text-primary">' + esc(id) + '</td><td class="p-2.5">' + esc(inv.invoice_date || inv.date || '-') + '</td><td class="p-2.5">' + esc(formatPaymentDate(inv.last_payment_date || inv.lastPaymentDate)) + '</td><td class="p-2.5 text-right">Rp ' + state.revenue.toLocaleString('id-ID') + '</td><td class="p-2.5">' + esc(state.status) + '</td><td class="p-2.5 text-right"><button type="button" data-store-invoice="' + esc(id) + '" class="text-accent font-semibold hover:underline">Detail</button></td></tr>'; }).join('');
@@ -2337,7 +2339,7 @@
 
         document.getElementById('detFieldInvId').textContent = invoiceId;
         var picHandover = getInvoicePicHandover(inv);
-        document.getElementById('detFieldSalesPic').innerHTML = '<span class="flex flex-col gap-1"><span>Historis: ' + esc(picHandover.historical) + '</span><span>Pemilik order: ' + esc(picHandover.order) + '</span><span>Sales penagih: ' + esc(picHandover.payment) + '</span><span>PIC sekarang: ' + esc(picHandover.current) + '</span></span>';
+        document.getElementById('detFieldSalesPic').innerHTML = '<span class="flex flex-col gap-1"><span>Historis: ' + esc(picHandover.historical) + '</span><span>Pemilik order: ' + esc(picHandover.order) + '</span><span>Sales penagih: ' + esc(picHandover.payment) + '</span><span>PIC sekarang: ' + esc(picHandover.current) + '</span><span class="text-[11px] text-text-muted">Tanggal efektif handover belum tersedia pada master.</span></span>';
         document.getElementById('detFieldDate').textContent = formatShortIdDate(inv.date || inv.invoice_date);
         document.getElementById('detFieldPaymentDate').textContent = formatPaymentDate(inv.lastPaymentDate || inv.last_payment_date);
         document.getElementById('detFieldDueDate').innerHTML = formatShortIdDate(inv.dueDate || inv.due_date) + (st.hariTerlambat > 0 ? ' <span class="ml-1 px-1.5 py-0.5 rounded bg-status-danger/15 text-status-danger text-[10px] font-bold">Telat ' + st.hariTerlambat + ' hari</span>' : '');
