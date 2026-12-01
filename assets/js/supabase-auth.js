@@ -16,6 +16,7 @@
       routeForRole: function (role) { return role === 'sales' ? './sales.html#dashboard' : './admin.html#dashboard'; },
       loadDataset: async function () { throw new Error('Data dashboard belum bisa dimuat.'); },
       persistInvoices: async function () { throw new Error('Layanan penyimpanan belum tersedia.'); },
+      persistPaymentLedger: async function () { throw new Error('Layanan ledger pembayaran belum tersedia.'); },
       persistRewards: async function () { throw new Error('Layanan penyimpanan belum tersedia.'); },
       persistTargets: async function () { throw new Error('Layanan penyimpanan belum tersedia.'); },
       persistConsignmentBalances: async function () { throw new Error('Layanan penyimpanan belum tersedia.'); },
@@ -142,6 +143,10 @@
       fetchAllRows(function () { return client.from('fade_consignment_balances').select('*').order('store_name').order('sku'); }).catch(function (error) {
         if (error && (error.code === '42P01' || error.code === 'PGRST205')) return [];
         throw error;
+      }),
+      fetchAllRows(function () { return client.from('fade_payment_ledger').select('*').order('payment_date').order('id'); }).catch(function (error) {
+        if (error && (error.code === '42P01' || error.code === 'PGRST205')) return [];
+        throw error;
       })
     ]);
 
@@ -209,6 +214,17 @@
           qtyRemaining: Number(row.qty_remaining || 0),
           remainingValue: Number(row.remaining_value || 0),
           stockStatus: row.stock_status || ''
+        });
+      }),
+      paymentLedger: results[6].map(function (row) {
+        var data = row.data || {};
+        return Object.assign({}, data, {
+          id: row.id,
+          invoiceId: row.invoice_id,
+          date: row.payment_date,
+          amount: Number(row.amount || 0),
+          salesId: row.sales_id,
+          salesName: data.salesName || data.sales_name || ''
         });
       })
     };
@@ -337,6 +353,33 @@
     });
   }
 
+  function persistPaymentLedger(payments, previousIds) {
+    var session = root.FADE_STORE.getActiveSession();
+    if (!session || session.role !== 'admin') return Promise.reject(new Error('Ledger pembayaran hanya dapat diperbarui oleh Admin.'));
+    return enqueueWrite(async function () {
+      var records = (payments || []).map(function (payment) {
+        return {
+          id: payment.id || payment.payment_id,
+          invoice_id: payment.invoiceId || payment.invoice_id,
+          payment_date: payment.date || payment.payment_date,
+          amount: Number(payment.amount != null ? payment.amount : (payment.amount_idr || 0)),
+          sales_id: payment.salesId || payment.sales_id,
+          data: Object.assign({}, payment, { salesName: payment.salesName || payment.sales_name || '' })
+        };
+      });
+      if (records.length) {
+        var upsert = await client.from('fade_payment_ledger').upsert(records, { onConflict: 'id' });
+        if (upsert.error) throw upsert.error;
+      }
+      var nextIds = new Set(records.map(function (payment) { return String(payment.id); }));
+      var removedIds = (previousIds || []).filter(function (id) { return !nextIds.has(String(id)); });
+      if (removedIds.length) {
+        var deletion = await client.from('fade_payment_ledger').delete().in('id', removedIds);
+        if (deletion.error) throw deletion.error;
+      }
+    });
+  }
+
   function persistRewards(rewards, previousIds) {
     var session = root.FADE_STORE.getActiveSession();
     if (!session || session.role !== 'admin') return Promise.reject(new Error('Perubahan reward hanya dapat disimpan oleh Admin.'));
@@ -456,6 +499,7 @@
     persistUploadHistory: persistUploadHistory,
     deleteUploadHistory: deleteUploadHistory,
     persistInvoices: persistInvoices,
+    persistPaymentLedger: persistPaymentLedger,
     persistRewards: persistRewards,
     persistTargets: persistTargets,
     persistConsignmentBalances: persistConsignmentBalances

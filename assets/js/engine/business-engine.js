@@ -180,7 +180,7 @@
     var pContext = resolvePeriod(periode, mode, snapshot, options.startDate, options.endDate);
     var currentPicInvoices = filterByScope(invoices, role, userSales, selectedSales);
     var orderInvoices = filterByAttribution(invoices, 'order', role, userSales, selectedSales);
-    var paymentInvoices = filterByAttribution(invoices, 'payment', role, userSales, selectedSales);
+    var paymentLedger = Array.isArray(options.paymentLedger) ? options.paymentLedger : [];
 
     var inRangeInvoices = orderInvoices.filter(function (i) {
       var dStr = i.invoice_date || i.date || i.tanggal || i.d;
@@ -214,23 +214,30 @@
     var monthlyMetrics = Array.isArray(options.salesMonthlyMetrics) ? options.salesMonthlyMetrics : [];
     var qtyItemTerjual = totalQty;
     var totalPayments = 0;
-    var paymentsOwnOrder = 0;
-    var paymentsHandedOver = 0;
-    var currentPicPayments = 0;
-    var paymentRangeEnd = pContext.sampai < pContext.asOf ? pContext.sampai : pContext.asOf;
-    paymentInvoices.forEach(function (i) {
-      var lastPay = i.last_payment_date || i.lastPaymentDate || i.tglBayarTerakhir || i.lp;
-      var paid = Number(i.paid_total_idr != null ? i.paid_total_idr : (i.paidTotal != null ? i.paidTotal : (i.terbayar || i.p || 0)));
-      if (paid > 0 && lastPay && lastPay >= pContext.dari && lastPay <= paymentRangeEnd) {
-        totalPayments += paid;
-        if (String(getPaymentSalesName(i)).trim().toLocaleLowerCase('id-ID') === String(getOrderSalesName(i)).trim().toLocaleLowerCase('id-ID')) paymentsOwnOrder += paid;
-        else paymentsHandedOver += paid;
+    var paymentTransactions = [];
+    // Payment dates describe actual transactions and must not inherit the invoice snapshot cutoff.
+    var paymentRangeEnd = pContext.sampai;
+    var invoiceById = new Map((invoices || []).map(function (invoice) { return [String(invoice.id || invoice.invoice_id || ''), invoice]; }));
+    paymentLedger.forEach(function (payment) {
+      var paymentDate = payment.date || payment.paymentDate || payment.payment_date || '';
+      var collectorName = canonicalSalesName(payment.salesName || payment.sales_name || payment.collectorName || '');
+      var matchesCollector = role === 'sales'
+        ? salesNamesMatch(collectorName, userSales)
+        : (!selectedSales || selectedSales === 'all' || salesNamesMatch(collectorName, selectedSales));
+      if (!matchesCollector || paymentDate < pContext.dari || paymentDate > paymentRangeEnd) return;
+      var invoiceId = String(payment.invoiceId || payment.invoice_id || '').trim();
+      var invoice = invoiceById.get(invoiceId);
+      var transaction = Object.assign({}, payment, {
+        invoiceId: invoiceId,
+        date: paymentDate,
+        amount: Number(payment.amount != null ? payment.amount : (payment.amount_idr || payment.nominal_idr || 0)),
+        salesName: collectorName,
+        orderSalesName: invoice ? getOrderSalesName(invoice) : ''
+      });
+      if (transaction.amount > 0) {
+        totalPayments += transaction.amount;
+        paymentTransactions.push(transaction);
       }
-    });
-    currentPicInvoices.forEach(function (i) {
-      var lastPay = i.last_payment_date || i.lastPaymentDate || i.tglBayarTerakhir || i.lp;
-      var paid = Number(i.paid_total_idr != null ? i.paid_total_idr : (i.paidTotal != null ? i.paidTotal : (i.terbayar || i.p || 0)));
-      if (paid > 0 && lastPay && lastPay >= pContext.dari && lastPay <= paymentRangeEnd) currentPicPayments += paid;
     });
 
     // Outstanding and status describe the latest loaded portfolio snapshot, not the selected KPI period.
@@ -350,17 +357,15 @@
       revenue: totalRevenue,
       penyelesaianLain: totalSettlement,
       pembayaranMasuk: totalPayments,
-      pembayaranOrderSendiri: paymentsOwnOrder,
-      pembayaranLimpahan: paymentsHandedOver,
+      paymentDataAvailable: paymentLedger.length > 0,
+      paymentTransactions: paymentTransactions,
       qtyItemTerjual: qtyItemTerjual,
-      totalPembayaranInvoicesInScope: paymentInvoices.length,
       totalCurrentPicInvoicesInScope: currentPicInvoices.length,
       currentPicInvoiceCount: currentPicInvoicesInRange.length,
       currentPicInvoicePortfolioCount: currentPicInvoicePortfolioCount,
       currentPicStatusInvoiceCounts: statusInvoiceCounts,
       portfolioAsOf: portfolioAsOf,
       currentPicNilaiInvoice: currentPicInvoiceValue,
-      currentPicPembayaranMasuk: currentPicPayments,
       bisaDitagihkan: bisaDitagihkan,
       belumJatuhTempo: belumJatuhTempo,
       totalOutstanding: totalOutstanding,
@@ -381,7 +386,7 @@
 
     var salesMap = {};
     invoices.forEach(function (i) {
-      var names = new Set([getOrderSalesName(i), getPaymentSalesName(i), getCurrentSalesName(i)].filter(function (name) {
+      var names = new Set([getOrderSalesName(i), getCurrentSalesName(i)].filter(function (name) {
         return name && name.toLocaleLowerCase('id-ID') !== 'no sales';
       }));
       names.forEach(function (sName) {
@@ -389,17 +394,21 @@
         salesMap[sName].push(i);
       });
     });
+    (options.paymentLedger || []).forEach(function (payment) {
+      var collector = canonicalSalesName(payment.salesName || payment.sales_name || '');
+      if (collector && !salesMap[collector]) salesMap[collector] = [];
+    });
 
     var rows = [];
     for (var sName in salesMap) {
-      var sInvs = salesMap[sName];
-      var sSummary = calculateSummary(sInvs, targets, {
+      var sSummary = calculateSummary(invoices, targets, {
         role: 'sales',
         userSales: sName,
         mode: options.mode,
         periode: options.periode,
         snapshot: options.snapshot,
         salesMonthlyMetrics: options.salesMonthlyMetrics,
+        paymentLedger: options.paymentLedger,
         startDate: options.startDate,
         endDate: options.endDate
       });
@@ -407,12 +416,12 @@
       var val = 0;
       if (metric === 'qty') val = sSummary.totalQty;
       else if (metric === 'revenue') val = sSummary.revenue;
-      else if (metric === 'pembayaran') val = sSummary.pembayaranMasuk;
+      else if (metric === 'pembayaran') val = sSummary.paymentDataAvailable ? sSummary.pembayaranMasuk : null;
       else if (metric === 'outstanding') val = sSummary.totalOutstanding;
 
       rows.push({
         sales: sName,
-        value: val,
+        value: val == null ? 0 : val,
         qty: sSummary.totalQty,
         revenue: sSummary.revenue,
         pembayaran: sSummary.pembayaranMasuk,

@@ -334,7 +334,7 @@
               <span id="kpiPembayaranVal" class="text-[15px] sm:text-2xl lg:text-3xl font-bold text-text-primary tabular-nums tracking-tight whitespace-nowrap">Rp --</span>
             </div>
             <div class="mt-3 flex items-center gap-1.5 min-w-0">
-              <span class="min-w-0 text-[11px] sm:text-xs leading-snug text-text-secondary font-medium whitespace-normal break-words"><span class="block text-text-muted">Total terbayar per invoice yang terakhir dibayar pada periode ini; bukan kas masuk pasti per bulan karena tanggal dan nilai tiap cicilan belum tersedia.</span><span id="kpiPembayaranSub" class="block mt-1">Dari 0 item terjual pada periode ini</span><span class="mt-1 block text-[10px] sm:text-[11px] text-text-muted font-normal"><span id="kpiPembayaranSendiri" class="block">Ditagih sendiri Rp 0</span><span id="kpiPembayaranLimpahan" class="block">Hasil limpahan Rp 0</span><span class="block mt-1">Kategori mengikuti PIC penagih pada invoice, bukan rincian tiap cicilan.</span></span></span>
+              <span class="min-w-0 text-[11px] sm:text-xs leading-snug text-text-secondary font-medium whitespace-normal break-words"><span id="kpiPembayaranHint" class="block text-text-muted">Belum tersedia. Unggah ledger transaksi pembayaran untuk melihat kas masuk per periode.</span><span id="kpiPembayaranSub" class="block mt-1">QTY terjual berdasarkan invoice: 0 pcs</span></span>
             </div>
           </div>
 
@@ -594,7 +594,7 @@
             <div class="grid w-full grid-cols-2 gap-1 p-1 rounded-lg bg-surface-2 border border-border-subtle sm:inline-grid sm:w-auto sm:grid-cols-4 lg:shrink-0" role="group" aria-label="Metrik perbandingan sales">
               <button type="button" aria-pressed="true" data-metric="qty" class="comp-metric-tab min-h-[40px] min-w-0 whitespace-nowrap px-2.5 sm:px-3 py-1 rounded-md bg-surface-1 text-accent text-xs font-semibold transition-colors">QTY (pcs)</button>
               <button type="button" aria-pressed="false" data-metric="revenue" class="comp-metric-tab min-h-[40px] min-w-0 whitespace-nowrap px-2.5 sm:px-3 py-1 rounded-md text-text-secondary hover:text-text-primary text-xs font-medium transition-colors">Nilai Invoice</button>
-              <button type="button" aria-pressed="false" data-metric="pembayaran" class="comp-metric-tab min-h-[40px] min-w-0 whitespace-nowrap px-2.5 sm:px-3 py-1 rounded-md text-text-secondary hover:text-text-primary text-xs font-medium transition-colors">Bayar</button>
+              <button type="button" aria-pressed="false" data-metric="pembayaran" class="comp-metric-tab min-h-[40px] min-w-0 whitespace-nowrap px-2.5 sm:px-3 py-1 rounded-md text-text-secondary hover:text-text-primary text-xs font-medium transition-colors">Pembayaran</button>
               <button type="button" aria-pressed="false" data-metric="outstanding" class="comp-metric-tab min-h-[40px] min-w-0 whitespace-nowrap px-2.5 sm:px-3 py-1 rounded-md text-text-secondary hover:text-text-primary text-xs font-medium transition-colors">Outstanding</button>
             </div>
           </div>
@@ -763,7 +763,7 @@
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h2 class="text-lg font-bold text-text-primary tracking-tight">Upload Master Excel (.xlsx / .csv)</h2>
-              <p class="text-xs text-text-muted mt-0.5">Unggah dataset invoice menggunakan Canonical Schema v1.0. Sistem memvalidasi integritas data secara atomik sebelum data disimpan.</p>
+              <p class="text-xs text-text-muted mt-0.5">Untuk KPI kas per periode, sertakan satu baris per transaksi di <code>Payment_Ledger</code>. Jika ledger sudah tersimpan, unggahan berikutnya wajib menyertakan sheet ini agar data pembayaran tidak tertinggal dari invoice. Alokasi QTY per SKU opsional; tanpa alokasi, QTY terbayar tidak tersedia. <a href="./docs/payment-ledger-schema.md" target="_blank" rel="noopener" class="font-semibold text-accent hover:underline">Lihat format dan template</a>.</p>
             </div>
             <button id="resetDemoDataBtn" type="button" class="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-border-default bg-surface-2 hover:bg-surface-hover text-xs font-medium text-text-secondary hover:text-text-primary transition-colors shrink-0">
               <span class="material-symbols-outlined text-[16px]">restore</span>
@@ -1870,6 +1870,7 @@
           role: session.role,
           userSales: session.salesName,
           salesMonthlyMetrics: FADE_STORE.getSalesMonthlyMetrics(),
+          paymentLedger: FADE_STORE.getPaymentLedger(),
           selectedSales: invoiceSalesFilter,
           mode: currentMode,
           periode: currentPeriod,
@@ -1916,7 +1917,7 @@
         } else {
           var docHtml = '<html><head><meta charset="UTF-8"><style>body{font-family:Arial,sans-serif;font-size:12px;}table{width:100%;border-collapse:collapse;margin-top:12px;}th,td{border:1px solid #ccc;padding:6px;text-align:left;}</style></head><body>' +
             '<h2>Laporan Ringkasan FADE Pods</h2>' +
-            '<p><strong>Periode:</strong> ' + summary.period.label + '<br><strong>Cakupan:</strong> ' + (invoiceSalesFilter === 'all' ? 'Semua Sales' : invoiceSalesFilter) + '<br><strong>Total QTY:</strong> ' + summary.totalQty.toLocaleString('id-ID') + ' pcs<br><strong>Nilai Invoice:</strong> Rp ' + summary.revenue.toLocaleString('id-ID') + '<br><strong>Pembayaran Masuk:</strong> Rp ' + summary.pembayaranMasuk.toLocaleString('id-ID') + '<br><strong>Total Outstanding:</strong> Rp ' + summary.totalOutstanding.toLocaleString('id-ID') + '</p>' +
+            '<p><strong>Periode:</strong> ' + summary.period.label + '<br><strong>Cakupan:</strong> ' + (invoiceSalesFilter === 'all' ? 'Semua Sales' : invoiceSalesFilter) + '<br><strong>QTY terjual:</strong> ' + summary.totalQty.toLocaleString('id-ID') + ' pcs<br><strong>Nilai Invoice:</strong> Rp ' + summary.revenue.toLocaleString('id-ID') + '<br><strong>Pembayaran ledger:</strong> ' + (summary.paymentDataAvailable ? 'Rp ' + summary.pembayaranMasuk.toLocaleString('id-ID') : 'Belum tersedia') + '<br><strong>Total Outstanding:</strong> Rp ' + summary.totalOutstanding.toLocaleString('id-ID') + '</p>' +
             '<table><thead><tr><th>No. Invoice</th><th>Tanggal</th><th>Toko</th><th>Sales</th><th>QTY</th><th>Total</th><th>Sisa</th><th>Status</th></tr></thead><tbody>';
           rows.forEach(function (inv) {
             var st = FADE_ENGINE.evaluateInvoiceState(inv, summary.period.asOf);
@@ -2087,6 +2088,7 @@
           role: session.role,
           userSales: session.salesName,
           salesMonthlyMetrics: FADE_STORE.getSalesMonthlyMetrics(),
+          paymentLedger: FADE_STORE.getPaymentLedger(),
           selectedSales: currentSalesFilter,
           mode: currentMode,
           periode: currentPeriod,
@@ -2119,10 +2121,9 @@
           var lastOrderDate = previousOrderDates[previousOrderDates.length - 1];
           orderEmptyNote.textContent = 'Tidak ada invoice order pada periode ini.' + (lastOrderDate ? ' Order terakhir: ' + new Date(lastOrderDate + 'T00:00:00').toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' }) + '. Ubah periode untuk melihat riwayat.' : '');
         }
-        document.getElementById('kpiPembayaranVal').textContent = 'Rp ' + summary.pembayaranMasuk.toLocaleString('id-ID');
-        document.getElementById('kpiPembayaranSub').textContent = 'Dari ' + summary.qtyItemTerjual.toLocaleString('id-ID') + ' item terjual pada periode ini';
-        document.getElementById('kpiPembayaranSendiri').textContent = 'Ditagih sendiri Rp ' + summary.pembayaranOrderSendiri.toLocaleString('id-ID');
-        document.getElementById('kpiPembayaranLimpahan').textContent = 'Hasil limpahan Rp ' + summary.pembayaranLimpahan.toLocaleString('id-ID');
+        document.getElementById('kpiPembayaranVal').textContent = summary.paymentDataAvailable ? 'Rp ' + summary.pembayaranMasuk.toLocaleString('id-ID') : 'Belum tersedia';
+        document.getElementById('kpiPembayaranHint').textContent = summary.paymentDataAvailable ? 'Total nominal transaksi ledger yang tanggalnya berada dalam periode terpilih.' : 'Belum tersedia. Unggah ledger transaksi pembayaran untuk melihat kas masuk per periode.';
+        document.getElementById('kpiPembayaranSub').textContent = 'QTY terjual berdasarkan invoice: ' + summary.qtyItemTerjual.toLocaleString('id-ID') + ' pcs · bukan QTY dibayar';
         document.getElementById('kpiOutstandingVal').textContent = 'Rp ' + summary.totalOutstanding.toLocaleString('id-ID');
         var elBisaVal = document.getElementById('kpiBisaDitagihVal');
         if (elBisaVal) {
@@ -2292,6 +2293,7 @@
         if (targetHeader) targetHeader.classList.toggle('hidden', !targetVisible);
         var comp = FADE_ENGINE.calculateComparison(invoices, targets, {
           salesMonthlyMetrics: FADE_STORE.getSalesMonthlyMetrics(),
+          paymentLedger: FADE_STORE.getPaymentLedger(),
           metric: activeCompMetric,
           mode: currentMode,
           periode: currentPeriod,
@@ -2992,6 +2994,17 @@
             var invoiceDetails = Array.isArray(workbookRows.Invoice_Detail)
               ? FADE_MASTER_IMPORTER.parseInvoiceDetails(workbookRows.Invoice_Detail)
               : {};
+            var paymentLedgerRows = workbookRows.Payment_Ledger;
+            var allocationRows = workbookRows.Payment_Ledger_Allocation;
+            if (!Array.isArray(paymentLedgerRows) && FADE_STORE.getPaymentLedger().length) {
+              throw new Error('File tidak memuat sheet Payment_Ledger, sementara transaksi ledger sudah tersimpan. Sertakan sheet tersebut agar unggahan tidak meninggalkan data pembayaran lama yang tidak cocok dengan invoice terbaru.');
+            }
+            if (Array.isArray(allocationRows) && !Array.isArray(paymentLedgerRows)) {
+              throw new Error('Payment_Ledger_Allocation tidak dapat diimpor tanpa sheet Payment_Ledger.');
+            }
+            var newPaymentLedger = Array.isArray(paymentLedgerRows)
+              ? FADE_MASTER_IMPORTER.parsePaymentLedger(paymentLedgerRows, allocationRows, rawRows, invoiceDetails, FADE_STORE.getSalesList())
+              : null;
             var rewardRows = workbookRows.Client_Reward_Tracking;
             var newRewards = null;
             if (Array.isArray(rewardRows) && rewardRows.length > 1) {
@@ -3105,14 +3118,14 @@
               status: 'Success',
               hasSnapshot: true,
               notes: 'Header Baris ' + (result.headerRowIndex + 1) + (newRewards ? ' · ' + newRewards.length + ' data reward' : '') + (newTargets ? ' · ' + newTargets.length + ' target sales' : '')
-            }, newRewards, newTargets);
+            }, newRewards, newTargets, newPaymentLedger);
             if (!uploadResult.success) throw new Error(uploadResult.reason || 'Penyimpanan dataset gagal.');
 
             banner.className = 'rounded-xl p-4 flex flex-col gap-3 bg-status-success/10 border border-status-success/30';
             bannerTitle.innerHTML = '<span class="material-symbols-outlined text-status-success">check_circle</span><span class="text-status-success">Impor Berhasil (100% Bersih)</span>';
             bannerBadge.className = 'text-[10px] px-2 py-0.5 rounded-full font-semibold uppercase bg-status-success text-white';
             bannerBadge.textContent = 'PASSED';
-            bannerDesc.textContent = 'Berhasil memproses ' + result.validCount + ' baris transaksi tanpa kesalahan. Data dashboard dan tabel invoice telah diperbarui.' + (newRewards ? ' ' + newRewards.length + ' catatan reward toko ikut diperbarui.' : ' Sheet Client_Reward_Tracking tidak ditemukan; data reward sebelumnya tetap digunakan.') + (newTargets ? ' ' + newTargets.length + ' target sales ikut diperbarui.' : ' Sheet Sales_Monthly tidak ditemukan; target sebelumnya tetap digunakan.') + (uploadResult.historyPersisted === false ? ' Riwayat belum tersinkron ke server, jadi sementara hanya tersimpan di browser ini.' : '');
+            bannerDesc.textContent = 'Berhasil memproses ' + result.validCount + ' baris transaksi tanpa kesalahan. Data dashboard dan tabel invoice telah diperbarui.' + (newPaymentLedger ? ' ' + newPaymentLedger.length + ' transaksi ledger pembayaran ikut diperbarui.' : ' Sheet Payment_Ledger tidak ditemukan; KPI kas bulanan ditampilkan sebagai belum tersedia.') + (newRewards ? ' ' + newRewards.length + ' catatan reward toko ikut diperbarui.' : ' Sheet Client_Reward_Tracking tidak ditemukan; data reward sebelumnya tetap digunakan.') + (newTargets ? ' ' + newTargets.length + ' target sales ikut diperbarui.' : ' Sheet Sales_Monthly tidak ditemukan; target sebelumnya tetap digunakan.') + (uploadResult.historyPersisted === false ? ' Riwayat belum tersinkron ke server, jadi sementara hanya tersimpan di browser ini.' : '');
             defectsContainer.classList.add('hidden');
 
             renderUploadHistory();
@@ -3635,7 +3648,13 @@
       });
 
       document.querySelectorAll('.comp-metric-tab').forEach(function (tab) {
+        if (tab.getAttribute('data-metric') === 'pembayaran' && !FADE_STORE.getPaymentLedger().length) {
+          tab.disabled = true;
+          tab.title = 'Belum aktif: upload sheet Payment_Ledger terlebih dahulu.';
+          tab.classList.add('opacity-50', 'cursor-not-allowed');
+        }
         tab.addEventListener('click', function () {
+          if (tab.disabled) return;
           activeCompMetric = tab.getAttribute('data-metric');
           document.querySelectorAll('.comp-metric-tab').forEach(function (t) {
             t.className = 'comp-metric-tab min-h-[40px] min-w-0 whitespace-nowrap px-2.5 sm:px-3 py-1 rounded-md text-text-secondary hover:text-text-primary text-xs font-medium transition-colors';
@@ -3825,7 +3844,7 @@
         drawerContent.innerHTML = '<section class="flex flex-col gap-2" aria-labelledby="adminInvoiceInfoTitle"><div class="flex items-center gap-2"><span class="material-symbols-outlined text-text-secondary">receipt_long</span><h4 id="adminInvoiceInfoTitle" class="font-semibold text-text-primary">Informasi Invoice &amp; Pengiriman</h4></div>' +
           '<div class="p-3.5 rounded-lg bg-surface-2 border border-border-subtle grid grid-cols-1 sm:grid-cols-2 gap-3 text-[11px]">' +
           '<div class="flex flex-col gap-0.5"><span class="text-text-muted">Nomor invoice</span><strong class="font-mono text-text-primary break-all">' + esc(invoiceId) + '</strong></div>' +
-          '<div class="flex flex-col gap-1"><span class="text-text-muted">Atribusi Sales</span><span class="text-xs text-text-secondary">Historis: <strong class="text-text-primary">' + esc(getInvoicePicHandover(inv).historical) + '</strong></span><span class="text-xs text-text-secondary">Pemilik order: <strong class="text-text-primary">' + esc(getInvoicePicHandover(inv).order) + '</strong></span><span class="text-xs text-text-secondary">Sales penagih: <strong class="text-text-primary">' + esc(getInvoicePicHandover(inv).payment) + '</strong></span><span class="text-xs text-text-secondary">PIC sekarang: <strong class="text-text-primary">' + esc(getInvoicePicHandover(inv).current) + '</strong></span><span class="text-[11px] text-text-muted">Tanggal efektif handover belum tersedia pada master.</span></div>' +
+          '<div class="flex flex-col gap-1"><span class="text-text-muted">Atribusi Sales</span><span class="text-xs text-text-secondary">Historis: <strong class="text-text-primary">' + esc(getInvoicePicHandover(inv).historical) + '</strong></span><span class="text-xs text-text-secondary">Pemilik order: <strong class="text-text-primary">' + esc(getInvoicePicHandover(inv).order) + '</strong></span><span class="text-xs text-text-secondary">PIC pembayaran pada snapshot invoice: <strong class="text-text-primary">' + esc(getInvoicePicHandover(inv).payment) + '</strong></span><span class="text-xs text-text-secondary">PIC sekarang: <strong class="text-text-primary">' + esc(getInvoicePicHandover(inv).current) + '</strong></span><span class="text-[11px] text-text-muted">PIC pembayaran pada invoice bukan rincian per transaksi; penagih aktual mengikuti Payment_Ledger.</span><span class="text-[11px] text-text-muted">Tanggal efektif handover belum tersedia pada master.</span></div>' +
           '<div class="flex flex-col gap-0.5"><span class="text-text-muted">Tanggal terbit</span><strong class="text-text-primary">' + esc(formatShortIdDate(inv.invoice_date || inv.date)) + '</strong></div>' +
           '<div class="flex flex-col gap-0.5"><span class="text-text-muted">Tanggal bayar terakhir</span><strong class="text-text-primary">' + esc(formatPaymentDate(inv.last_payment_date || inv.lastPaymentDate)) + '</strong></div>' +
           '<div class="flex flex-col gap-0.5"><span class="text-text-muted">Tanggal jatuh tempo</span><strong class="text-text-primary">' + esc(formatShortIdDate(dueDate)) + '</strong></div>' +
@@ -3915,7 +3934,7 @@
         var pContext = FADE_ENGINE.resolvePeriod(currentPeriod, currentMode, '2026-11-22', customStartDate, customEndDate);
         var allInvoices = FADE_STORE.getInvoices();
         var invoices = kpiType === 'pembayaran'
-          ? FADE_ENGINE.filterByAttribution(allInvoices, 'payment', session.role, session.salesName, currentSalesFilter)
+          ? allInvoices
           : (kpiType === 'qty' || kpiType === 'revenue' || kpiType === 'invoices' || kpiType === 'achievement'
             ? FADE_ENGINE.filterByAttribution(allInvoices, 'order', session.role, session.salesName, currentSalesFilter)
             : FADE_ENGINE.filterByScope(allInvoices, session.role, session.salesName, currentSalesFilter));
@@ -3924,6 +3943,7 @@
           userSales: session.salesName,
           selectedSales: currentSalesFilter,
           salesMonthlyMetrics: FADE_STORE.getSalesMonthlyMetrics(),
+          paymentLedger: FADE_STORE.getPaymentLedger(),
           mode: currentMode,
           periode: currentPeriod,
           snapshot: '2026-11-22',
@@ -3983,20 +4003,26 @@
             revenue: 'Rincian Nilai Invoice', pembayaran: 'Rincian Pembayaran Masuk', invoices: 'Rincian Invoice & Outlet'
           };
           drawerTitle.textContent = metricTitles[kpiType] || 'Rincian Transaksi';
-          var metricRows = invoices.filter(function (i) {
+          var metricRows = kpiType === 'pembayaran'
+            ? drawerSummary.paymentTransactions.map(function (payment) {
+                var invoice = allInvoices.find(function (item) { return String(item.id || item.invoice_id) === String(payment.invoiceId); }) || {};
+                return Object.assign({}, invoice, {
+                  id: payment.invoiceId,
+                  paymentId: payment.id,
+                  paymentDate: payment.date,
+                  paymentAmount: payment.amount,
+                  collectorName: payment.salesName
+                });
+              })
+            : invoices.filter(function (i) {
             var d = i.invoice_date || i.date || '';
-            if (kpiType === 'pembayaran') {
-              var paidDate = i.last_payment_date || i.lastPaymentDate || '';
-              var paymentEnd = pContext.sampai < pContext.asOf ? pContext.sampai : pContext.asOf;
-              return paidDate >= pContext.dari && paidDate <= paymentEnd && Number(i.paid_total_idr != null ? i.paid_total_idr : (i.paidTotal != null ? i.paidTotal : (i.terbayar || 0))) > 0;
-            }
             return d >= pContext.dari && d <= pContext.sampai;
           });
           drawerSubtitle.textContent = kpiType === 'pembayaran'
-            ? 'Ditagih sendiri Rp ' + drawerSummary.pembayaranOrderSendiri.toLocaleString('id-ID') + ' · Hasil limpahan Rp ' + drawerSummary.pembayaranLimpahan.toLocaleString('id-ID') + '. Nilai cicilan dan tanggal per transaksi belum tersedia; sumber hanya menyimpan total terbayar dan tanggal terakhir per invoice.'
+            ? (drawerSummary.paymentDataAvailable ? 'Transaksi pembayaran ledger pada periode ' + pContext.label + ' · ' + metricRows.length + ' transaksi' : 'Ledger transaksi pembayaran belum tersedia. Unggah sheet Payment_Ledger untuk mengaktifkan rincian.')
             : 'Invoice pembentuk metrik pada periode ' + pContext.label + ' · ' + metricRows.length + ' invoice';
           if (metricRows.length === 0) {
-            drawerContent.innerHTML = '<p class="text-text-muted">Tidak ada invoice yang membentuk metrik ini pada rentang tanggal terpilih.</p>';
+            drawerContent.innerHTML = '<p class="text-text-muted">' + (kpiType === 'pembayaran' && !drawerSummary.paymentDataAvailable ? 'Ledger transaksi pembayaran belum tersedia. Unggah sheet Payment_Ledger untuk mengaktifkan KPI ini.' : (kpiType === 'pembayaran' ? 'Tidak ada transaksi pembayaran pada periode ini.' : 'Tidak ada invoice yang membentuk metrik ini pada rentang tanggal terpilih.')) + '</p>';
           } else {
             metricRows.slice(0, 100).forEach(function (inv) {
               var st = FADE_ENGINE.evaluateInvoiceState(inv, pContext.asOf);
@@ -4008,21 +4034,21 @@
               var invStore2 = inv.store_name || inv.storeName || '-';
               var invNum2 = inv.invoice_id || inv.id || '-';
               var invDate2 = inv.invoice_date || inv.date || '-';
-              var paymentDate2 = inv.last_payment_date || inv.lastPaymentDate || '';
+              var paymentDate2 = inv.paymentDate || inv.last_payment_date || inv.lastPaymentDate || '';
               card.dataset.invoiceId = invNum2;
               var qtyValue = Number(inv.qty || 0);
-              var paidValue = Number(inv.paid_total_idr != null ? inv.paid_total_idr : (inv.paidTotal || 0));
-              var paymentOwner = FADE_ENGINE.getPaymentSalesName(inv);
-              var paymentOrigin = 'Ditagih oleh ' + paymentOwner + (String(paymentOwner).trim().toLocaleLowerCase('id-ID') === String(FADE_ENGINE.getOrderSalesName(inv)).trim().toLocaleLowerCase('id-ID') ? ' · order sendiri' : ' · limpahan dari ' + FADE_ENGINE.getOrderSalesName(inv));
+              var paidValue = Number(inv.paymentAmount != null ? inv.paymentAmount : (inv.paid_total_idr != null ? inv.paid_total_idr : (inv.paidTotal || 0)));
+              var paymentOwner = inv.collectorName || FADE_ENGINE.getPaymentSalesName(inv);
+              var paymentOrigin = 'Sales penagih: ' + paymentOwner;
               var contribution = kpiType === 'qty' || kpiType === 'achievement'
                 ? qtyValue.toLocaleString('id-ID') + ' pcs'
-                : (kpiType === 'pembayaran' ? 'Total tercatat Rp ' + paidValue.toLocaleString('id-ID') : 'Rp ' + st.revenue.toLocaleString('id-ID'));
+                : (kpiType === 'pembayaran' ? 'Transaksi Rp ' + paidValue.toLocaleString('id-ID') : 'Rp ' + st.revenue.toLocaleString('id-ID'));
               var invoiceDateDetails = kpiType === 'pembayaran'
                 ? '<div class="grid grid-cols-2 gap-2 text-[10px] text-text-muted"><div><span class="block">Tanggal terbit</span><strong class="text-text-secondary">' + esc(invDate2) + '</strong></div><div><span class="block">Tanggal bayar</span><strong class="text-text-secondary">' + esc(formatPaymentDate(paymentDate2)) + '</strong></div></div>'
                 : '<div class="flex items-center justify-between gap-3 text-text-muted text-[11px]"><span class="min-w-0 truncate">' + esc(invNum2) + ' · ' + esc(invDate2) + '</span><span>' + esc(st.status) + '</span></div>';
               card.innerHTML =
                 '<div class="flex items-center justify-between gap-3 font-semibold text-text-primary">' +
-                  '<span class="min-w-0 truncate">' + esc(invStore2) + ' · ' + qtyValue.toLocaleString('id-ID') + ' pcs</span>' +
+                  '<span class="min-w-0 truncate">' + esc(invStore2) + (kpiType === 'pembayaran' ? '' : ' · ' + qtyValue.toLocaleString('id-ID') + ' pcs') + '</span>' +
                   '<span class="shrink-0 tabular-nums">' + contribution + '</span>' +
                 '</div>' +
                 '<div class="flex items-center justify-between gap-3 text-text-muted text-[11px]">' +
@@ -4058,6 +4084,7 @@
           role: session.role,
           userSales: session.salesName,
           salesMonthlyMetrics: FADE_STORE.getSalesMonthlyMetrics(),
+          paymentLedger: FADE_STORE.getPaymentLedger(),
           selectedSales: salesName,
           mode: currentMode,
           periode: currentPeriod,
@@ -4065,45 +4092,44 @@
           startDate: customStartDate,
           endDate: customEndDate
         });
-        var performanceAttribution = activeCompMetric === 'pembayaran' ? 'payment' : (activeCompMetric === 'outstanding' ? 'current' : 'order');
-        var invoices = FADE_ENGINE.filterByAttribution(allInvoices, performanceAttribution, session.role, session.salesName, salesName).filter(function (invoice) {
+        var performanceAttribution = activeCompMetric === 'outstanding' ? 'current' : 'order';
+        var invoices = activeCompMetric === 'pembayaran'
+          ? summary.paymentTransactions.map(function (payment) {
+              var invoice = allInvoices.find(function (item) { return String(item.id || item.invoice_id) === String(payment.invoiceId); }) || {};
+              return Object.assign({}, invoice, { id: payment.invoiceId, paymentId: payment.id, paymentDate: payment.date, paymentAmount: payment.amount, collectorName: payment.salesName });
+            })
+          : FADE_ENGINE.filterByAttribution(allInvoices, performanceAttribution, session.role, session.salesName, salesName).filter(function (invoice) {
           var date = invoice.invoice_date || invoice.date || '';
           var outstandingAsOf = summary.portfolioAsOf;
           var state = FADE_ENGINE.evaluateInvoiceState(invoice, activeCompMetric === 'outstanding' ? outstandingAsOf : pContext.asOf);
           if (activeCompMetric === 'outstanding') return date <= outstandingAsOf && state.sisa > 0;
-          if (activeCompMetric === 'pembayaran') {
-            var paid = Number(invoice.paid_total_idr != null ? invoice.paid_total_idr : (invoice.paidTotal != null ? invoice.paidTotal : (invoice.terbayar || 0)));
-            var lastPayment = invoice.last_payment_date || invoice.lastPaymentDate || '';
-            var paymentEnd = pContext.sampai < pContext.asOf ? pContext.sampai : pContext.asOf;
-            return paid > 0 && lastPayment >= pContext.dari && lastPayment <= paymentEnd;
-          }
           if (date < pContext.dari || date > pContext.sampai) return false;
           return true;
         }).sort(function (a, b) {
-          var dateA = activeCompMetric === 'pembayaran' ? (a.last_payment_date || a.lastPaymentDate || '') : (a.invoice_date || a.date || '');
-          var dateB = activeCompMetric === 'pembayaran' ? (b.last_payment_date || b.lastPaymentDate || '') : (b.invoice_date || b.date || '');
+          var dateA = a.invoice_date || a.date || '';
+          var dateB = b.invoice_date || b.date || '';
           return String(dateB).localeCompare(String(dateA));
         });
-        var metric = activeCompMetric === 'qty' ? summary.totalQty : activeCompMetric === 'revenue' ? summary.revenue : activeCompMetric === 'pembayaran' ? summary.pembayaranMasuk : summary.totalOutstanding;
+        var metric = activeCompMetric === 'qty' ? summary.totalQty : activeCompMetric === 'revenue' ? summary.revenue : activeCompMetric === 'pembayaran' ? (summary.paymentDataAvailable ? summary.pembayaranMasuk : null) : summary.totalOutstanding;
         var metricLabel = activeCompMetric === 'qty' ? 'Qty' : activeCompMetric === 'revenue' ? 'Nilai Invoice' : activeCompMetric === 'pembayaran' ? 'Pembayaran' : 'Outstanding';
         var formatMoney = function (value) { return 'Rp ' + Number(value || 0).toLocaleString('id-ID'); };
         drawerTitle.textContent = 'Performa Sales · ' + salesName;
-        drawerSubtitle.textContent = (activeCompMetric === 'outstanding' ? 'Posisi per ' + summary.portfolioAsOf : 'Periode ' + pContext.label) + ' · ' + invoices.length + ' invoice pembentuk ' + metricLabel.toLowerCase();
+        drawerSubtitle.textContent = (activeCompMetric === 'outstanding' ? 'Posisi per ' + summary.portfolioAsOf : 'Periode ' + pContext.label) + ' · ' + invoices.length + (activeCompMetric === 'pembayaran' ? ' transaksi ledger' : ' invoice pembentuk ' + metricLabel.toLowerCase());
         var invoiceCards = invoices.length ? invoices.map(function (invoice) {
           var id = invoice.invoice_id || invoice.id || '';
           var state = FADE_ENGINE.evaluateInvoiceState(invoice, activeCompMetric === 'outstanding' ? summary.portfolioAsOf : pContext.asOf);
           var invoiceDate = invoice.invoice_date || invoice.date || '-';
-          var lastPaymentDate = invoice.last_payment_date || invoice.lastPaymentDate || '';
-          var contribution = activeCompMetric === 'qty' ? Number(invoice.qty || 0).toLocaleString('id-ID') + ' pcs' : activeCompMetric === 'pembayaran' ? formatMoney(invoice.paid_total_idr != null ? invoice.paid_total_idr : invoice.paidTotal) : activeCompMetric === 'outstanding' ? formatMoney(state.sisa) : formatMoney(state.revenue);
+          var lastPaymentDate = invoice.paymentDate || '';
+          var contribution = activeCompMetric === 'qty' ? Number(invoice.qty || 0).toLocaleString('id-ID') + ' pcs' : activeCompMetric === 'pembayaran' ? formatMoney(invoice.paymentAmount) : activeCompMetric === 'outstanding' ? formatMoney(state.sisa) : formatMoney(state.revenue);
           var dateSummary = activeCompMetric === 'pembayaran'
             ? '<span class="grid grid-cols-2 gap-2 text-[10px] text-text-muted"><span><span class="block">Tanggal bayar</span><strong class="text-text-secondary">' + esc(formatPaymentDate(lastPaymentDate)) + '</strong></span><span><span class="block">Tanggal terbit</span><strong class="text-text-secondary">' + esc(invoiceDate) + '</strong></span></span>'
             : invoiceDate;
           var invoiceMeta = activeCompMetric === 'pembayaran'
-            ? '<span class="mt-1 flex items-center justify-between gap-3 text-[11px] text-text-muted"><span class="truncate">' + esc(id) + '</span><span>' + esc(state.status) + '</span></span>' + dateSummary + '<span class="mt-1 block text-[10px] font-medium text-accent">' + (String(FADE_ENGINE.getPaymentSalesName(invoice)).trim().toLocaleLowerCase("id-ID") === String(FADE_ENGINE.getOrderSalesName(invoice)).trim().toLocaleLowerCase("id-ID") ? 'Ditagih sendiri' : 'Hasil limpahan dari ' + esc(FADE_ENGINE.getOrderSalesName(invoice))) + '</span>'
+            ? '<span class="mt-1 flex items-center justify-between gap-3 text-[11px] text-text-muted"><span class="truncate">' + esc(id) + '</span><span>Penagih: ' + esc(invoice.collectorName || '-') + '</span></span>' + dateSummary
             : '<span class="mt-1 flex items-center justify-between gap-3 text-[11px] text-text-muted"><span class="truncate">' + esc(id) + ' · ' + esc(dateSummary) + '</span><span>' + esc(state.status) + '</span></span>';
           return '<button type="button" data-sales-invoice="' + esc(id) + '" class="w-full p-3 rounded-lg bg-surface-2 border border-border-subtle text-left hover:border-accent/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent transition-colors"><span class="flex items-center justify-between gap-3"><strong class="min-w-0 truncate text-text-primary">' + esc(invoice.store_name || invoice.storeName || 'Toko') + '</strong><strong class="shrink-0 text-text-primary tabular-nums">' + contribution + '</strong></span>' + invoiceMeta + '<span class="mt-1 block text-[10px] font-semibold text-accent">Detail invoice →</span></button>';
-        }).join('') : '<p class="p-4 rounded-lg bg-surface-2 border border-border-subtle text-text-muted">Tidak ada invoice untuk Sales ini pada periode yang dipilih.</p>';
-        drawerContent.innerHTML = '<section class="grid grid-cols-2 gap-2" aria-label="Ringkasan performa Sales"><article class="p-3 rounded-lg bg-surface-2 border border-border-subtle"><span class="text-[10px] text-text-muted">' + metricLabel + '</span><strong class="block mt-1 text-sm text-text-primary tabular-nums">' + (activeCompMetric === 'qty' ? Number(metric || 0).toLocaleString('id-ID') + ' pcs' : formatMoney(metric)) + '</strong></article><article class="p-3 rounded-lg bg-surface-2 border border-border-subtle"><span class="text-[10px] text-text-muted">Invoice</span><strong class="block mt-1 text-sm text-text-primary tabular-nums">' + invoices.length.toLocaleString('id-ID') + '</strong></article><article class="p-3 rounded-lg bg-surface-2 border border-border-subtle"><span class="text-[10px] text-text-muted">Target</span><strong class="block mt-1 text-sm text-text-primary tabular-nums">' + (summary.target == null ? (summary.targetStatus === 'incomplete' ? 'Belum lengkap' : 'Belum ditetapkan') : Number(summary.target).toLocaleString('id-ID') + ' pcs') + '</strong></article><article class="p-3 rounded-lg bg-surface-2 border border-border-subtle"><span class="text-[10px] text-text-muted">Achievement</span><strong class="block mt-1 text-sm text-text-primary tabular-nums">' + (summary.achievement == null ? 'N/A' : summary.achievement.toFixed(1) + '%') + '</strong></article></section><section class="flex flex-col gap-2"><h4 class="font-semibold text-text-primary">Invoice pembentuk metrik</h4>' + invoiceCards + '</section>';
+        }).join('') : '<p class="p-4 rounded-lg bg-surface-2 border border-border-subtle text-text-muted">' + (activeCompMetric === 'pembayaran' && !summary.paymentDataAvailable ? 'Ledger transaksi belum tersedia; nominal pembayaran tidak dihitung dari snapshot invoice.' : 'Tidak ada invoice untuk Sales ini pada periode yang dipilih.') + '</p>';
+        drawerContent.innerHTML = '<section class="grid grid-cols-2 gap-2" aria-label="Ringkasan performa Sales"><article class="p-3 rounded-lg bg-surface-2 border border-border-subtle"><span class="text-[10px] text-text-muted">' + metricLabel + '</span><strong class="block mt-1 text-sm text-text-primary tabular-nums">' + (metric == null ? 'Belum tersedia' : (activeCompMetric === 'qty' ? Number(metric || 0).toLocaleString('id-ID') + ' pcs' : formatMoney(metric))) + '</strong></article><article class="p-3 rounded-lg bg-surface-2 border border-border-subtle"><span class="text-[10px] text-text-muted">Invoice</span><strong class="block mt-1 text-sm text-text-primary tabular-nums">' + invoices.length.toLocaleString('id-ID') + '</strong></article><article class="p-3 rounded-lg bg-surface-2 border border-border-subtle"><span class="text-[10px] text-text-muted">Target</span><strong class="block mt-1 text-sm text-text-primary tabular-nums">' + (summary.target == null ? (summary.targetStatus === 'incomplete' ? 'Belum lengkap' : 'Belum ditetapkan') : Number(summary.target).toLocaleString('id-ID') + ' pcs') + '</strong></article><article class="p-3 rounded-lg bg-surface-2 border border-border-subtle"><span class="text-[10px] text-text-muted">Achievement</span><strong class="block mt-1 text-sm text-text-primary tabular-nums">' + (summary.achievement == null ? 'N/A' : summary.achievement.toFixed(1) + '%') + '</strong></article></section><section class="flex flex-col gap-2"><h4 class="font-semibold text-text-primary">Invoice pembentuk metrik</h4>' + invoiceCards + '</section>';
         drawerBackdrop.classList.remove('hidden');
         drawer.classList.remove('hidden');
         requestAnimationFrame(function () { drawer.classList.remove('translate-x-full'); });
@@ -4220,6 +4246,13 @@
 
       document.querySelectorAll('.kpi-card').forEach(function (card) {
         if (card.getAttribute('data-kpi') === 'qty' || card.getAttribute('data-kpi') === 'revenue') { card.removeAttribute('tabindex'); card.removeAttribute('role'); return; }
+        if (card.getAttribute('data-kpi') === 'pembayaran' && !FADE_STORE.getPaymentLedger().length) {
+          card.removeAttribute('tabindex');
+          card.removeAttribute('role');
+          card.setAttribute('aria-disabled', 'true');
+          card.classList.remove('cursor-pointer');
+          return;
+        }
         card.tabIndex = 0;
         card.classList.add('focus-visible:outline', 'focus-visible:outline-2', 'focus-visible:outline-accent', 'active:scale-[.99]', 'active:border-accent/50', 'focus-within:border-accent/50');
         card.setAttribute('role', card.getAttribute('data-kpi') === 'outstanding' ? 'group' : 'button');

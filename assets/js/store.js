@@ -13,6 +13,7 @@
     SALES: 'fade_showcase_sales_v021',
     STORES: 'fade_showcase_stores_v021',
     CONSIGNMENT: 'fade_showcase_consignment_v1',
+    PAYMENT_LEDGER: 'fade_showcase_payment_ledger_v1',
     SESSION: 'fade_showcase_session_v021',
     THEME: 'fade_showcase_theme_v02',
     UPLOAD_LOG: 'fade_showcase_upload_history_v021',
@@ -79,6 +80,7 @@
     try {
       localStorage.setItem(STORAGE_KEYS.INVOICES, '[]');
       localStorage.setItem(STORAGE_KEYS.REWARDS, '[]');
+      localStorage.setItem(STORAGE_KEYS.PAYMENT_LEDGER, '[]');
       localStorage.setItem(STORAGE_KEYS.TARGETS, '{}');
       localStorage.setItem(STORAGE_KEYS.SALES, '[]');
       localStorage.setItem(STORAGE_KEYS.STORES, '[]');
@@ -120,6 +122,31 @@
       return raw ? JSON.parse(raw) : [];
     } catch (e) {
       return [];
+    }
+  }
+
+  function getPaymentLedger() {
+    try {
+      var raw = localStorage.getItem(STORAGE_KEYS.PAYMENT_LEDGER);
+      return raw ? JSON.parse(raw) : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function savePaymentLedger(payments, options) {
+    options = options || {};
+    try {
+      var previousIds = getPaymentLedger().map(function (payment) { return payment.id || payment.payment_id; });
+      var normalized = Array.isArray(payments) ? payments : [];
+      localStorage.setItem(STORAGE_KEYS.PAYMENT_LEDGER, JSON.stringify(normalized));
+      if (!options.skipBackend && root.FADE_AUTH && getActiveSession()) {
+        trackBackendWrite(root.FADE_AUTH.persistPaymentLedger(normalized, previousIds), 'payment ledger');
+      }
+      return true;
+    } catch (e) {
+      console.error('Failed to save payment ledger', e);
+      return false;
     }
   }
 
@@ -452,6 +479,7 @@
     });
     localStorage.setItem(STORAGE_KEYS.INVOICES, JSON.stringify(dataset.invoices || []));
     localStorage.setItem(STORAGE_KEYS.REWARDS, JSON.stringify(dataset.rewards || []));
+    localStorage.setItem(STORAGE_KEYS.PAYMENT_LEDGER, JSON.stringify(dataset.paymentLedger || []));
     localStorage.setItem(STORAGE_KEYS.TARGETS, JSON.stringify(targets));
     localStorage.setItem(STORAGE_KEYS.SALES_MONTHLY, JSON.stringify(salesMonthly));
     localStorage.setItem(STORAGE_KEYS.SALES, JSON.stringify(dataset.sales || []));
@@ -466,6 +494,7 @@
       [
         STORAGE_KEYS.INVOICES,
         STORAGE_KEYS.REWARDS,
+        STORAGE_KEYS.PAYMENT_LEDGER,
         STORAGE_KEYS.TARGETS,
         STORAGE_KEYS.SALES_MONTHLY,
         STORAGE_KEYS.SALES,
@@ -603,7 +632,7 @@
     } catch (e) {}
   }
 
-  function prepareUploadWithSnapshot(newInvoices, entry, newRewards, newTargets) {
+  function prepareUploadWithSnapshot(newInvoices, entry, newRewards, newTargets, newPaymentLedger) {
     try {
       var currentInvoices = getInvoices();
       var uploadId = entry.id || ('upl_' + Date.now());
@@ -633,6 +662,14 @@
         saveRewards(newRewards, { skipBackend: true });
       }
 
+      var previousPaymentLedger = getPaymentLedger();
+      if (Array.isArray(newPaymentLedger)) {
+        var paymentSnapshots = JSON.parse(localStorage.getItem(STORAGE_KEYS.SNAPSHOTS) || '{}');
+        paymentSnapshots[uploadId + ':payments'] = previousPaymentLedger;
+        localStorage.setItem(STORAGE_KEYS.SNAPSHOTS, JSON.stringify(paymentSnapshots));
+        savePaymentLedger(newPaymentLedger, { skipBackend: true });
+      }
+
       saveInvoices(newInvoices, { skipBackend: true });
       if (Array.isArray(newTargets)) saveTargets(newTargets, { skipBackend: true });
       return {
@@ -641,6 +678,7 @@
         entry: entry,
         previousInvoiceIds: currentInvoices.map(function (invoice) { return invoice.id || invoice.invoice_id; }),
         previousRewardIds: Array.isArray(newRewards) ? (JSON.parse(localStorage.getItem(STORAGE_KEYS.REWARD_SNAPSHOTS) || '{}')[uploadId] || []).map(function (reward) { return reward.id || reward.reward_id || reward.rewardId; }) : [],
+        previousPaymentIds: previousPaymentLedger.map(function (payment) { return payment.id || payment.payment_id; }),
         previousTargets: currentTargets,
         previousTargetKeys: Object.keys(currentTargets)
       };
@@ -663,16 +701,16 @@
     });
   }
 
-  function saveUploadWithSnapshot(newInvoices, entry, newRewards, newTargets) {
-    var prepared = prepareUploadWithSnapshot(newInvoices, entry, newRewards, newTargets);
+  function saveUploadWithSnapshot(newInvoices, entry, newRewards, newTargets, newPaymentLedger) {
+    var prepared = prepareUploadWithSnapshot(newInvoices, entry, newRewards, newTargets, newPaymentLedger);
     if (!prepared.success) return prepared;
     var previousCount = entry.previousCount;
     finalizeUpload(entry, newInvoices, previousCount);
     return { success: true, uploadId: prepared.uploadId };
   }
 
-  async function saveUploadWithSnapshotAsync(newInvoices, entry, newRewards, newTargets) {
-    var prepared = prepareUploadWithSnapshot(newInvoices, entry, newRewards, newTargets);
+  async function saveUploadWithSnapshotAsync(newInvoices, entry, newRewards, newTargets, newPaymentLedger) {
+    var prepared = prepareUploadWithSnapshot(newInvoices, entry, newRewards, newTargets, newPaymentLedger);
     if (!prepared.success) return prepared;
     if (!root.FADE_AUTH || !getActiveSession()) {
       finalizeUpload(entry, newInvoices, entry.previousCount);
@@ -683,6 +721,7 @@
       var writes = [root.FADE_AUTH.persistInvoices(newInvoices, prepared.previousInvoiceIds)];
       if (Array.isArray(newRewards)) writes.push(root.FADE_AUTH.persistRewards(newRewards, prepared.previousRewardIds));
       if (Array.isArray(newTargets)) writes.push(root.FADE_AUTH.persistTargets(newTargets, prepared.previousTargetKeys));
+      if (Array.isArray(newPaymentLedger)) writes.push(root.FADE_AUTH.persistPaymentLedger(newPaymentLedger, prepared.previousPaymentIds));
       var results = await Promise.all(writes.map(function (write) {
         return write.then(function () { return null; }, function (error) { return error; });
       }));
@@ -706,6 +745,7 @@
       var snapshots = getSnapshots();
       delete snapshots[prepared.uploadId];
       delete snapshots[prepared.uploadId + ':targets'];
+      delete snapshots[prepared.uploadId + ':payments'];
       localStorage.setItem(STORAGE_KEYS.SNAPSHOTS, JSON.stringify(snapshots));
       var rewardSnapshots = JSON.parse(localStorage.getItem(STORAGE_KEYS.REWARD_SNAPSHOTS) || '{}');
       delete rewardSnapshots[prepared.uploadId];
@@ -746,6 +786,11 @@
         saveRewards(rewardSnapshots[key]);
         delete rewardSnapshots[key];
         localStorage.setItem(STORAGE_KEYS.REWARD_SNAPSHOTS, JSON.stringify(rewardSnapshots));
+      }
+      var paymentSnapshotKey = key + ':payments';
+      if (Object.prototype.hasOwnProperty.call(snapshots, paymentSnapshotKey)) {
+        savePaymentLedger(snapshots[paymentSnapshotKey]);
+        delete snapshots[paymentSnapshotKey];
       }
       var targetSnapshotKey = key + ':targets';
       if (Object.prototype.hasOwnProperty.call(snapshots, targetSnapshotKey)) {
@@ -869,6 +914,8 @@
     getInvoices: getInvoices,
     saveInvoices: saveInvoices,
     getRewards: getRewards,
+    getPaymentLedger: getPaymentLedger,
+    savePaymentLedger: savePaymentLedger,
     getConsignmentBalances: getConsignmentBalances,
     saveConsignmentBalances: saveConsignmentBalances,
     saveRewards: saveRewards,

@@ -240,6 +240,99 @@
     return byInvoice;
   }
 
+  function parsePaymentLedger(ledgerRows, allocationRows, invoiceRows, invoiceDetails, salesList) {
+    if (!Array.isArray(ledgerRows)) return null;
+    var transactions = readSheetObjects(ledgerRows, ['payment_id', 'invoice_id', 'tanggal_pembayaran', 'nominal_idr', 'sales_penagih']);
+    var allocations = Array.isArray(allocationRows)
+      ? readSheetObjects(allocationRows, ['payment_id', 'sku', 'qty_dibayar'])
+      : [];
+    var invoiceHeader = findHeader(invoiceRows || [], ['invoice_id', 'terbayar_idr']);
+    if (!invoiceHeader) throw new Error('Ledger pembayaran membutuhkan header Invoice_ID dan Terbayar_IDR yang valid di Invoice_Collection untuk rekonsiliasi nominal.');
+
+    var invoices = new Map();
+    for (var i = invoiceHeader.rowIndex + 1; i < invoiceRows.length; i++) {
+      var row = invoiceRows[i] || [];
+      var id = String(row[invoiceHeader.indexes.invoice_id] || '').trim();
+      if (!id) continue;
+      invoices.set(id, {
+        paidTotal: Number(root.FADE_VALIDATOR.parseNumber(row[invoiceHeader.indexes.terbayar_idr]) || 0),
+        items: (invoiceDetails && invoiceDetails[id]) || []
+      });
+    }
+    var salesMap = buildSalesMap(salesList);
+    var issues = [];
+    var paymentById = new Map();
+    var paidByInvoice = new Map();
+    var paidQtyBySku = new Map();
+    var ledger = transactions.map(function (item) {
+      var paymentId = String(item.payment_id || '').trim();
+      var invoiceId = String(item.invoice_id || '').trim();
+      var date = root.FADE_VALIDATOR.parseDateIso(item.tanggal_pembayaran);
+      var amount = root.FADE_VALIDATOR.parseNumber(item.nominal_idr);
+      var collectorName = String(item.sales_penagih || '').trim();
+      var collectorId = salesMap.get(normalizeName(collectorName));
+      if (!paymentId) issues.push('baris ' + item._sourceRow + ': Payment_ID kosong');
+      if (!invoiceId || !invoices.has(invoiceId)) issues.push('baris ' + item._sourceRow + ': Invoice_ID "' + (invoiceId || '(kosong)') + '" tidak ditemukan');
+      if (!date) issues.push('baris ' + item._sourceRow + ': Tanggal_Pembayaran tidak valid');
+      if (amount == null || amount <= 0) issues.push('baris ' + item._sourceRow + ': Nominal_IDR harus lebih besar dari nol');
+      if (!collectorId) issues.push('baris ' + item._sourceRow + ': Sales penagih "' + (collectorName || '(kosong)') + '" belum cocok dengan akun Sales');
+      if (paymentId && paymentById.has(paymentId)) issues.push('baris ' + item._sourceRow + ': Payment_ID ganda "' + paymentId + '"');
+      if (paymentId) paymentById.set(paymentId, null);
+      if (invoiceId && amount != null && amount > 0) paidByInvoice.set(invoiceId, (paidByInvoice.get(invoiceId) || 0) + amount);
+      return {
+        id: paymentId,
+        invoiceId: invoiceId,
+        date: date,
+        amount: amount,
+        salesId: collectorId || '',
+        salesName: collectorName,
+        allocations: []
+      };
+    });
+    var ledgerById = new Map(ledger.map(function (payment) { return [payment.id, payment]; }));
+    allocations.forEach(function (item) {
+      var paymentId = String(item.payment_id || '').trim();
+      var sku = String(item.sku || '').trim();
+      var qty = root.FADE_VALIDATOR.parseNumber(item.qty_dibayar);
+      var payment = ledgerById.get(paymentId);
+      if (!payment) {
+        issues.push('baris ' + item._sourceRow + ': Payment_ID "' + (paymentId || '(kosong)') + '" tidak ditemukan pada Payment_Ledger');
+        return;
+      }
+      if (!sku || qty == null || qty <= 0) {
+        issues.push('baris ' + item._sourceRow + ': SKU wajib dan Qty_Dibayar harus lebih besar dari nol');
+        return;
+      }
+      var invoice = invoices.get(payment.invoiceId);
+      var product = invoice && invoice.items.find(function (detail) { return String(detail.sku || '').trim() === sku; });
+      if (!product) {
+        issues.push('baris ' + item._sourceRow + ': SKU "' + sku + '" tidak ditemukan pada detail invoice ' + payment.invoiceId);
+        return;
+      }
+      var key = payment.invoiceId + '|' + sku;
+      var nextQty = (paidQtyBySku.get(key) || 0) + qty;
+      if (nextQty > Number(product.qty || 0)) {
+        issues.push('baris ' + item._sourceRow + ': akumulasi Qty_Dibayar SKU ' + sku + ' melebihi QTY invoice ' + payment.invoiceId);
+        return;
+      }
+      paidQtyBySku.set(key, nextQty);
+      payment.allocations.push({ sku: sku, qty: qty });
+    });
+    paidByInvoice.forEach(function (amount, invoiceId) {
+      var sourcePaid = invoices.get(invoiceId).paidTotal;
+      if (sourcePaid != null && Math.abs(amount - sourcePaid) > 1) {
+        issues.push('Invoice ' + invoiceId + ': total ledger Rp ' + amount.toLocaleString('id-ID') + ' tidak sama dengan Terbayar_IDR Rp ' + sourcePaid.toLocaleString('id-ID'));
+      }
+    });
+    invoices.forEach(function (invoice, invoiceId) {
+      if (invoice.paidTotal > 0 && !paidByInvoice.has(invoiceId)) {
+        issues.push('Invoice ' + invoiceId + ': Terbayar_IDR Rp ' + invoice.paidTotal.toLocaleString('id-ID') + ' belum memiliki transaksi di Payment_Ledger');
+      }
+    });
+    if (issues.length) throw new Error('Validasi Payment_Ledger menemukan ' + issues.length + ' masalah: ' + issues.slice(0, 10).join(' | ') + (issues.length > 10 ? ' | dan ' + (issues.length - 10) + ' masalah lain.' : '.'));
+    return ledger;
+  }
+
   function parseProductSummary(rawValue) {
     var raw = String(rawValue == null ? '' : rawValue).trim();
     if (!raw || raw.indexOf('|') < 0) return [];
@@ -355,6 +448,7 @@
     prepareInvoiceRows: prepareInvoiceRows,
     parseSalesTargets: parseSalesTargets,
     parseInvoiceDetails: parseInvoiceDetails,
+    parsePaymentLedger: parsePaymentLedger,
     parseProductSummary: parseProductSummary,
     parseConsignmentBalances: parseConsignmentBalances,
     validateRewardInvoiceReferences: validateRewardInvoiceReferences
