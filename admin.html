@@ -3031,6 +3031,7 @@
               : null;
             var rewardRows = workbookRows.Client_Reward_Tracking;
             var newRewards = null;
+            var rewardReferenceIssues = [];
             if (Array.isArray(rewardRows) && rewardRows.length > 1) {
               var rewardHeaders = (rewardRows[0] || []).map(function (h) { return String(h || '').trim().toLowerCase(); });
               function rewardValue(row, key) {
@@ -3084,12 +3085,17 @@
               if (newRewards.some(function (reward) { return !reward.rewardId || !reward.storeName || !reward.clientId || !/^\d{4}-\d{2}$/.test(reward.sourceInvoiceMonth); })) {
                 throw new Error('Sheet Client_Reward_Tracking memiliki Reward_ID, toko, Client_ID, atau bulan invoice sumber yang tidak valid.');
               }
-              var rewardReferenceIssues = FADE_MASTER_IMPORTER.validateRewardInvoiceReferences(newRewards, result.records.map(function (record) { return record.invoice_id; }));
+              rewardReferenceIssues = FADE_MASTER_IMPORTER.validateRewardInvoiceReferences(newRewards, result.records.map(function (record) { return record.invoice_id; }));
               if (rewardReferenceIssues.length) {
                 var rewardReferenceSummary = rewardReferenceIssues.slice(0, 5).map(function (issue) {
                   return 'baris ' + issue.row + ' (' + issue.rewardId + ') menunjuk invoice ' + issue.invoiceId;
                 }).join('; ');
-                throw new Error('Referensi invoice di Client_Reward_Tracking tidak ditemukan pada Invoice_Collection: ' + rewardReferenceSummary + (rewardReferenceIssues.length > 5 ? '; dan ' + (rewardReferenceIssues.length - 5) + ' referensi lain.' : '.'));
+                var skippedRewardRows = new Set(rewardReferenceIssues.map(function (issue) { return issue.row; }));
+                if (!window.confirm('Ada ' + skippedRewardRows.size + ' reward dengan referensi invoice yang tidak ditemukan. Reward tersebut tidak akan diimpor atau masuk ke perhitungan reward. Invoice dan data valid lainnya tetap diperbarui.\n\n' + rewardReferenceSummary + (rewardReferenceIssues.length > 5 ? '; dan ' + (rewardReferenceIssues.length - 5) + ' referensi lain.' : '') + '\n\nLanjutkan impor dengan catatan ini?')) {
+                  banner.classList.add('hidden');
+                  return;
+                }
+                newRewards = newRewards.filter(function (reward, index) { return !skippedRewardRows.has(index + 2); });
               }
             }
             var newInvoices = result.records.map(function (r) {
@@ -3137,24 +3143,35 @@
               filename: file.name,
               rowsIngested: newInvoices.length,
               validCount: result.validCount,
-              invalidCount: 0,
+              invalidCount: rewardReferenceIssues.length ? new Set(rewardReferenceIssues.map(function (issue) { return issue.row; })).size : 0,
               uploadedBy: session.name + ' (Admin)',
               status: 'Success',
               hasSnapshot: true,
-              notes: 'Header Baris ' + (result.headerRowIndex + 1) + (newRewards ? ' · ' + newRewards.length + ' data reward' : '') + (newTargets ? ' · ' + newTargets.length + ' target sales' : '')
+              notes: 'Header Baris ' + (result.headerRowIndex + 1) + (newRewards ? ' · ' + newRewards.length + ' data reward' : '') + (newTargets ? ' · ' + newTargets.length + ' target sales' : '') + (rewardReferenceIssues.length ? ' · REWARD_DILEWATI: ' + rewardReferenceIssues.map(function (issue) { return 'baris ' + issue.row + ' (' + issue.rewardId + ') invoice ' + issue.invoiceId; }).join('; ') : '')
             }, newRewards, newTargets, newPaymentLedger);
             if (!uploadResult.success) throw new Error(uploadResult.reason || 'Penyimpanan dataset gagal.');
 
-            banner.className = 'rounded-xl p-4 flex flex-col gap-3 bg-status-success/10 border border-status-success/30';
-            bannerTitle.innerHTML = '<span class="material-symbols-outlined text-status-success">check_circle</span><span class="text-status-success">Impor Berhasil (100% Bersih)</span>';
-            bannerBadge.className = 'text-[10px] px-2 py-0.5 rounded-full font-semibold uppercase bg-status-success text-white';
-            bannerBadge.textContent = 'PASSED';
-            bannerDesc.textContent = 'Berhasil memproses ' + result.validCount + ' baris transaksi tanpa kesalahan. Data dashboard dan tabel invoice telah diperbarui.' + (newPaymentLedger ? ' ' + newPaymentLedger.length + ' transaksi ledger pembayaran ikut diperbarui.' : ' Tanpa Payment_Ledger, Pembayaran Masuk memakai ringkasan invoice jika kolom pembayarannya tersedia; rincian cicilan tidak ditampilkan.') + (newRewards ? ' ' + newRewards.length + ' catatan reward toko ikut diperbarui.' : ' Sheet Client_Reward_Tracking tidak ditemukan; data reward sebelumnya tetap digunakan.') + (newTargets ? ' ' + newTargets.length + ' target sales ikut diperbarui.' : ' Sheet Sales_Monthly tidak ditemukan; target sebelumnya tetap digunakan.') + (uploadResult.historyPersisted === false ? ' Riwayat belum tersinkron ke server, jadi sementara hanya tersimpan di browser ini.' : '');
-            defectsContainer.classList.add('hidden');
+            banner.className = rewardReferenceIssues.length ? 'rounded-xl p-4 flex flex-col gap-3 bg-status-warning/10 border border-status-warning/30' : 'rounded-xl p-4 flex flex-col gap-3 bg-status-success/10 border border-status-success/30';
+            bannerTitle.textContent = rewardReferenceIssues.length ? 'Impor berhasil dengan catatan' : 'Impor berhasil';
+            bannerBadge.className = rewardReferenceIssues.length ? 'text-[10px] px-2 py-0.5 rounded-full font-semibold uppercase bg-status-warning/15 text-status-warning border border-status-warning/30' : 'text-[10px] px-2 py-0.5 rounded-full font-semibold uppercase bg-status-success text-white';
+            bannerBadge.textContent = rewardReferenceIssues.length ? 'PERLU DICEK' : 'PASSED';
+            bannerDesc.textContent = result.validCount + ' invoice berhasil diproses.' + (newRewards ? ' ' + newRewards.length + ' reward valid diperbarui.' : '') + (rewardReferenceIssues.length ? ' ' + new Set(rewardReferenceIssues.map(function (issue) { return issue.row; })).size + ' reward dilewati karena referensi invoice tidak ditemukan. Perbaiki di master sebelum unggahan berikutnya.' : '') + (uploadResult.historyPersisted === false ? ' Riwayat belum tersinkron ke server.' : '');
+            defectsContainer.classList.toggle('hidden', !rewardReferenceIssues.length);
+            defectsBody.innerHTML = '';
+            rewardReferenceIssues.forEach(function (issue) {
+              var tr = document.createElement('tr');
+              [String(issue.row), 'Reward dilewati', issue.rewardId + ': invoice ' + issue.invoiceId + ' tidak ada di Invoice_Collection'].forEach(function (value) {
+                var td = document.createElement('td');
+                td.className = 'py-2 px-3 text-text-secondary';
+                td.textContent = value;
+                tr.appendChild(td);
+              });
+              defectsBody.appendChild(tr);
+            });
 
             renderUploadHistory();
             renderAll();
-            showToast(uploadResult.historyPersisted === false ? 'Data tersimpan, tetapi riwayat unggahan belum tersinkron.' : 'Impor ' + result.validCount + ' baris berhasil', uploadResult.historyPersisted === false ? 'error' : undefined);
+            showToast(uploadResult.historyPersisted === false ? 'Data tersimpan, tetapi riwayat unggahan belum tersinkron.' : (rewardReferenceIssues.length ? 'Impor berhasil dengan catatan: reward yang tidak cocok dilewati.' : 'Impor ' + result.validCount + ' baris berhasil'), uploadResult.historyPersisted === false ? 'error' : undefined);
           } else {
             banner.className = 'rounded-xl p-4 flex flex-col gap-3 bg-status-danger/10 border border-status-danger/30';
             bannerTitle.innerHTML = '<span class="material-symbols-outlined text-status-danger">error</span><span class="text-status-danger">Impor Ditolak (Ditemukan ' + result.invalidCount + ' Baris Cacat)</span>';
@@ -3219,7 +3236,9 @@
 
         list.slice(0, 10).forEach(function (h) {
           var dateStr = new Date(h.timestamp).toLocaleString('id-ID');
-          var statusClass = h.status === 'Success' ? 'text-status-success font-semibold' : (h.status === 'RolledBack' ? 'text-text-secondary font-semibold' : 'text-status-danger font-semibold');
+          var hasRewardWarnings = h.status === 'Success' && String(h.notes || '').includes('REWARD_DILEWATI:');
+          var displayStatus = hasRewardWarnings ? 'Berhasil dengan catatan' : h.status;
+          var statusClass = hasRewardWarnings ? 'text-status-warning font-semibold' : (h.status === 'Success' ? 'text-status-success font-semibold' : (h.status === 'RolledBack' ? 'text-text-secondary font-semibold' : 'text-status-danger font-semibold'));
           var valid = h.validCount != null ? h.validCount : (h.status === 'Success' ? h.rowsIngested : 0);
           var invalid = h.invalidCount != null ? h.invalidCount : 0;
           var hKey = h.id || h.timestamp;
@@ -3256,7 +3275,7 @@
               '<td class="py-3 px-3.5 text-right font-medium tabular-nums text-xs">' + esc(h.rowsIngested) + '</td>' +
               '<td class="py-3 px-3.5 text-right text-status-success font-semibold tabular-nums text-xs">' + esc(valid) + '</td>' +
               '<td class="py-3 px-3.5 text-right ' + (invalid > 0 ? 'text-status-danger font-semibold' : 'text-text-muted') + ' tabular-nums text-xs">' + esc(invalid) + '</td>' +
-              '<td class="py-3 px-3.5 ' + statusClass + ' text-xs">' + esc(h.status) + '</td>' +
+              '<td class="py-3 px-3.5 ' + statusClass + ' text-xs" title="' + esc(h.notes || '') + '">' + esc(displayStatus) + '</td>' +
               '<td class="py-3 px-3.5 text-xs text-text-secondary">' + (h.uploadedBy || 'Admin') + '</td>' +
               '<td class="py-3 px-3.5 text-center sticky right-0 bg-surface-1 group-hover:bg-surface-2/40 border-l border-border-subtle/60 shadow-[-4px_0_8px_rgba(0,0,0,0.08)] z-10">' + actionHtml + '</td>';
             tbody.appendChild(tr);
@@ -3265,7 +3284,9 @@
           if (mobileList) {
             var card = document.createElement('div');
             card.className = 'p-4 rounded-xl bg-surface-2 border border-border-subtle flex flex-col gap-3 shadow-sm';
-            var statusBadge = h.status === 'Success'
+            var statusBadge = hasRewardWarnings
+              ? '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-status-warning/15 text-status-warning">Dengan catatan</span>'
+              : h.status === 'Success'
               ? '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-status-success/15 text-status-success">Success</span>'
               : (h.status === 'RolledBack'
                 ? '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-surface-3 text-text-secondary">Dipulihkan</span>'
@@ -3280,6 +3301,7 @@
                 '</div>' +
                 '<div class="shrink-0">' + statusBadge + '</div>' +
               '</div>' +
+              (hasRewardWarnings ? '<p class="text-[11px] leading-snug text-status-warning break-words">' + esc(String(h.notes).split('REWARD_DILEWATI: ')[1] || 'Reward dengan referensi invoice tidak ditemukan dan tidak diimpor.') + '</p>' : '') +
               '<div class="grid grid-cols-3 gap-2 pt-2.5 border-t border-border-subtle text-[11px]">' +
                 '<div>' +
                   '<span class="text-text-muted block text-[10px] uppercase tracking-wider">Diproses</span>' +
