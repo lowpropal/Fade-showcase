@@ -3020,7 +3020,9 @@
               }
             }
           }
-          var result = FADE_IMPORTER.processParsedRows(rawRows, { cutoff: '2026-11-22' });
+          var uploadDate = new Date();
+          var uploadCutoff = uploadDate.getFullYear() + '-' + String(uploadDate.getMonth() + 1).padStart(2, '0') + '-' + String(uploadDate.getDate()).padStart(2, '0');
+          var result = FADE_IMPORTER.processParsedRows(rawRows, { cutoff: uploadCutoff });
 
           if (result.success && result.isClean) {
             var invoiceDetails = Array.isArray(workbookRows.Invoice_Detail)
@@ -3220,10 +3222,10 @@
             showToast(uploadResult.historyPersisted === false ? 'Data tersimpan, tetapi riwayat unggahan belum tersinkron.' : (hasRewardReferenceNotes ? 'Impor berhasil dengan catatan yang perlu ditinjau.' : 'Impor ' + result.validCount + ' baris berhasil'), uploadResult.historyPersisted === false ? 'error' : undefined);
           } else {
             banner.className = 'rounded-xl p-4 flex flex-col gap-3 bg-status-danger/10 border border-status-danger/30';
-            bannerTitle.innerHTML = '<span class="material-symbols-outlined text-status-danger">error</span><span class="text-status-danger">Impor Ditolak (Ditemukan ' + result.invalidCount + ' Baris Cacat)</span>';
+            bannerTitle.innerHTML = '<span class="material-symbols-outlined text-status-danger">error</span><span class="text-status-danger">Impor Dibatalkan (' + result.invalidCount + ' Invoice Perlu Diperiksa)</span>';
             bannerBadge.className = 'text-[10px] px-2 py-0.5 rounded-full font-semibold uppercase bg-status-danger text-white';
-            bannerBadge.textContent = 'REJECTED';
-            bannerDesc.textContent = 'File memuat anomali skema. Transaksi dibatalkan secara atomik agar data existing tetap aman.';
+            bannerBadge.textContent = 'DIBATALKAN';
+            bannerDesc.textContent = 'Ada invoice yang tidak lolos validasi. Data existing tetap aman; lihat baris dan alasan yang perlu diperiksa di bawah.';
 
             defectsContainer.classList.remove('hidden');
             defectsBody.innerHTML = '';
