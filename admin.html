@@ -4054,7 +4054,8 @@
           if (metricRows.length === 0) {
             drawerContent.insertAdjacentHTML('beforeend', '<p class="text-text-muted">' + (kpiType === 'pembayaran' && !drawerSummary.paymentDataAvailable ? 'Data pembayaran belum tersedia pada sumber master.' : (kpiType === 'pembayaran' ? 'Tidak ada invoice dengan pembayaran pada periode ini.' : 'Tidak ada invoice yang membentuk metrik ini pada rentang tanggal terpilih.')) + '</p>');
           } else {
-            metricRows.slice(0, 100).forEach(function (inv) {
+            var visibleMetricRows = kpiType === 'invoices' ? metricRows : metricRows.slice(0, 100);
+            visibleMetricRows.forEach(function (inv) {
               var st = FADE_ENGINE.evaluateInvoiceState(inv, pContext.asOf);
               var card = document.createElement('div');
               card.className = 'p-3 rounded-lg bg-surface-2 border border-border-subtle flex flex-col gap-1 transition-colors hover:border-accent/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent active:border-accent/60';
@@ -4069,7 +4070,9 @@
               var qtyValue = Number(inv.qty || 0);
               var paidValue = Number(inv.paymentAmount != null ? inv.paymentAmount : (inv.paid_total_idr != null ? inv.paid_total_idr : (inv.paidTotal || 0)));
               var paymentOwner = inv.collectorName || FADE_ENGINE.getPaymentSalesName(inv);
-              var paymentOrigin = (drawerSummary.paymentBasis === 'invoice_snapshot' ? 'Sales KPI pembayaran pada master: ' : 'Sales penagih: ') + paymentOwner;
+              var paymentOrigin = kpiType === 'pembayaran'
+                ? (drawerSummary.paymentBasis === 'invoice_snapshot' ? 'Sales KPI pembayaran pada master: ' : 'Sales penagih: ') + paymentOwner
+                : '';
               var contribution = kpiType === 'qty' || kpiType === 'achievement'
                 ? qtyValue.toLocaleString('id-ID') + ' pcs'
                 : (kpiType === 'pembayaran' ? (drawerSummary.paymentBasis === 'invoice_snapshot' ? 'Total terbayar Rp ' : 'Transaksi Rp ') + paidValue.toLocaleString('id-ID') : 'Rp ' + st.revenue.toLocaleString('id-ID'));
@@ -4097,6 +4100,12 @@
               });
               drawerContent.appendChild(card);
             });
+            if (visibleMetricRows.length < metricRows.length) {
+              var limitNote = document.createElement('p');
+              limitNote.className = 'text-[11px] text-text-muted';
+              limitNote.textContent = 'Menampilkan ' + visibleMetricRows.length.toLocaleString('id-ID') + ' dari ' + metricRows.length.toLocaleString('id-ID') + ' rincian.';
+              drawerContent.appendChild(limitNote);
+            }
           }
         }
         if (focusBack !== false) setTimeout(function () { drawerBackBtn.focus(); }, 20);
