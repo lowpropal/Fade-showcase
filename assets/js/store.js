@@ -721,8 +721,23 @@
   }
 
   async function saveUploadWithSnapshotAsync(newInvoices, entry, newRewards, newTargets, newPaymentLedger, newConsignment) {
+    var previousSnapshots = localStorage.getItem(STORAGE_KEYS.SNAPSHOTS);
+    var previousRewardSnapshots = localStorage.getItem(STORAGE_KEYS.REWARD_SNAPSHOTS);
+    // Only the newest successful upload can be restored. Release older snapshots
+    // before storing another full master dataset in the browser's limited storage.
+    localStorage.removeItem(STORAGE_KEYS.SNAPSHOTS);
+    localStorage.removeItem(STORAGE_KEYS.REWARD_SNAPSHOTS);
+    function restorePreviousSnapshots() {
+      localStorage.removeItem(STORAGE_KEYS.SNAPSHOTS);
+      localStorage.removeItem(STORAGE_KEYS.REWARD_SNAPSHOTS);
+      if (previousSnapshots !== null) localStorage.setItem(STORAGE_KEYS.SNAPSHOTS, previousSnapshots);
+      if (previousRewardSnapshots !== null) localStorage.setItem(STORAGE_KEYS.REWARD_SNAPSHOTS, previousRewardSnapshots);
+    }
     var prepared = prepareUploadWithSnapshot(newInvoices, entry, newRewards, newTargets, newPaymentLedger, newConsignment);
-    if (!prepared.success) return prepared;
+    if (!prepared.success) {
+      restorePreviousSnapshots();
+      return prepared;
+    }
     if (!root.FADE_AUTH || !getActiveSession()) {
       finalizeUpload(entry, newInvoices, entry.previousCount);
       return { success: true, uploadId: prepared.uploadId };
@@ -742,6 +757,7 @@
         return { success: true, uploadId: prepared.uploadId, historyPersisted: false, historyError: historyError.message };
       }
     } catch (error) {
+      restorePreviousSnapshots();
       try {
         hydrateFromBackend(await root.FADE_AUTH.loadDataset());
       } catch (reloadError) {
