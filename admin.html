@@ -1201,7 +1201,7 @@
   <!-- ==================================================================== -->
   <script src="./assets/js/engine/validator.js?v=20261201c"></script>
   <script src="./assets/js/engine/excel-importer.js?v=20261126f"></script>
-  <script src="./assets/js/engine/master-data-importer.js?v=20261202a"></script>
+  <script src="./assets/js/engine/master-data-importer.js?v=20261202b"></script>
   <script src="./assets/js/engine/business-engine.js?v=20261201b"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="./assets/js/store.js?v=20261202b"></script>
@@ -1570,7 +1570,13 @@
           group.qtyReturned = sum('qtyReturned');
           group.valueConsigned = Number(group.summary.storeValueConsigned || 0);
           group.valuePaid = Number(group.summary.storeValuePaid || 0);
-          group.status = group.source.storePaymentStatus || group.items.map(function (row) { return row.stockStatus; }).filter(Boolean).filter(function (value, index, values) { return values.indexOf(value) === index; }).join(', ') || '—';
+          group.valueRemaining = sum('remainingValue');
+          group.hasValueConsigned = group.items.some(function (row) { return row.storeValueConsigned != null; });
+          group.hasValuePaid = group.items.some(function (row) { return row.storeValuePaid != null; });
+          var sourcePaymentStatus = String(group.source.storePaymentStatus || '').trim();
+          group.status = /^(lunas|bayar sebagian|belum dibayar)$/i.test(sourcePaymentStatus)
+            ? sourcePaymentStatus
+            : root.FADE_MASTER_IMPORTER.consignmentPaymentStatus(group.qtyConsigned, group.qtyPaid, group.qtyRemaining);
           var statusKey = String(group.status).toLocaleLowerCase('id-ID').replace(/[^a-z]/g, '');
           if (/sebagian|partial/.test(statusKey)) group.paymentStatus = 'partial';
           else if (/belumdibayar|belumbayar|belumlunas|unpaid/.test(statusKey)) group.paymentStatus = 'unpaid';
@@ -1587,13 +1593,11 @@
         var fmt = function (value) { return Number(value || 0).toLocaleString('id-ID'); };
         var kpis = document.getElementById('consignmentKpis');
         if (kpis) {
-          var financialSummaryReady = groups.length > 0 && groups.every(function (group) { return group.summary.storeValueConsigned != null && group.summary.storeValuePaid != null; });
-          var moneyMetric = function (value) { return !groups.length ? '—' : (financialSummaryReady ? 'Rp ' + fmt(value) : 'Perlu impor ulang'); };
           var metrics = [
             ['Total Qty Consigned', groups.reduce(function (n, group) { return n + group.qtyConsigned; }, 0).toLocaleString('id-ID') + ' pcs'],
-            ['Nilai Consignment', moneyMetric(groups.reduce(function (n, group) { return n + group.valueConsigned; }, 0))],
-            ['Total Qty Lunas', groups.reduce(function (n, group) { return n + group.qtyPaid; }, 0).toLocaleString('id-ID') + ' pcs'],
-            ['Total Nilai Terbayar', moneyMetric(groups.reduce(function (n, group) { return n + group.valuePaid; }, 0))]
+            ['Nilai Sisa Consignment', groups.length ? 'Rp ' + fmt(groups.reduce(function (n, group) { return n + group.valueRemaining; }, 0)) : '—'],
+            ['Qty Terbayar', groups.reduce(function (n, group) { return n + group.qtyPaid; }, 0).toLocaleString('id-ID') + ' pcs'],
+            ['Nilai Terbayar', groups.length && groups.every(function (group) { return group.hasValuePaid; }) ? 'Rp ' + fmt(groups.reduce(function (n, group) { return n + group.valuePaid; }, 0)) : 'Tidak tersedia di master']
           ];
           kpis.innerHTML = metrics.map(function (metric) { return '<article class="min-w-0 rounded-lg border border-border-subtle bg-surface-2 px-3 py-3"><p class="text-[10px] text-text-muted">' + metric[0] + '</p><p class="mt-1 truncate text-sm font-semibold tabular-nums text-text-primary">' + metric[1] + '</p></article>'; }).join('');
         }

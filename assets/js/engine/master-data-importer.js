@@ -397,17 +397,48 @@
       readSheetObjects(storeSummaryRows, ['client_id', 'nama_toko', 'qty_titip']).forEach(function (summaryRow) {
         var summaryClientId = String(summaryRow.client_id || '').trim();
         if (!summaryClientId) return;
+        var optionalNumber = function (value) {
+          return value == null || String(value).trim() === '' ? null : root.FADE_VALIDATOR.parseNumber(value);
+        };
         storeSummaryByClient.set(summaryClientId, {
           qtyConsigned: Number(summaryRow.qty_titip || 0),
           qtyPaid: Number(summaryRow.qty_terbayar || 0),
           qtyRemaining: Number(summaryRow.qty_sisa || 0),
-          valueConsigned: Number(summaryRow.subtotal_awal_idr || 0),
-          valuePaid: Number(summaryRow.nilai_terbayar_idr || 0),
-          valueRemaining: Number(summaryRow.subtotal_sisa_idr || 0),
+          valueConsigned: optionalNumber(summaryRow.subtotal_awal_idr),
+          valuePaid: optionalNumber(summaryRow.nilai_terbayar_idr),
+          valueRemaining: optionalNumber(summaryRow.subtotal_sisa_idr),
           status: String(summaryRow.status_bayar || '').trim()
         });
       });
     }
+    // The approved five-sheet master has no separate Ringkasan_Toko sheet.
+    // Build the quantity and remaining-value totals from its SKU rows instead
+    // of leaving the store-level summary fields empty.
+    var sourceTotalsByClient = new Map();
+    rows.forEach(function (row) {
+      var clientId = String(row.client_id || '').trim();
+      if (!clientId) return;
+      var totals = sourceTotalsByClient.get(clientId) || {
+        qtyConsigned: 0, qtyPaid: 0, qtyRemaining: 0, valueRemaining: 0
+      };
+      totals.qtyConsigned += root.FADE_VALIDATOR.parseNumber(row.qty_titip) || 0;
+      totals.qtyPaid += root.FADE_VALIDATOR.parseNumber(row.qty_terbayar) || 0;
+      totals.qtyRemaining += root.FADE_VALIDATOR.parseNumber(row.qty_sisa) || 0;
+      totals.valueRemaining += root.FADE_VALIDATOR.parseNumber(row.subtotal_sisa_idr) || 0;
+      sourceTotalsByClient.set(clientId, totals);
+    });
+    sourceTotalsByClient.forEach(function (totals, clientId) {
+      if (storeSummaryByClient.has(clientId)) return;
+      storeSummaryByClient.set(clientId, {
+        qtyConsigned: totals.qtyConsigned,
+        qtyPaid: totals.qtyPaid,
+        qtyRemaining: totals.qtyRemaining,
+        valueConsigned: null,
+        valuePaid: null,
+        valueRemaining: totals.valueRemaining,
+        status: consignmentPaymentStatus(totals.qtyConsigned, totals.qtyPaid, totals.qtyRemaining)
+      });
+    });
     var salesIssues = [];
     var parsedRows = rows.map(function (row) {
       var clientId = String(row.client_id || '').trim();
@@ -462,7 +493,11 @@
         storeValueConsigned: storeSummary.valueConsigned,
         storeValuePaid: storeSummary.valuePaid,
         storeValueRemaining: storeSummary.valueRemaining,
-        storePaymentStatus: storeSummary.status || String(row.status_bayar || '').trim(),
+        storePaymentStatus: storeSummary.status || String(row.status_bayar || '').trim() || consignmentPaymentStatus(
+          storeSummary.qtyConsigned != null ? storeSummary.qtyConsigned : (root.FADE_VALIDATOR.parseNumber(row.qty_titip) || 0),
+          storeSummary.qtyPaid != null ? storeSummary.qtyPaid : (root.FADE_VALIDATOR.parseNumber(row.qty_terbayar) || 0),
+          storeSummary.qtyRemaining != null ? storeSummary.qtyRemaining : (root.FADE_VALIDATOR.parseNumber(row.qty_sisa) || 0)
+        ),
         physicalQty: physicalQty,
         stockStatus: String(row.status_stok || '').trim(),
         sourceNote: [String(row.catatan || '').trim(), unmappedSales ? 'PIC sumber belum terdaftar: ' + salesName : ''].filter(Boolean).join(' · '),
@@ -472,6 +507,14 @@
     }).filter(function (row) { return row && row.clientId && row.sku && row.storeName; });
     if (salesIssues.length) throw new Error('Validasi PIC Consignment_Saldo menemukan ' + salesIssues.length + ' masalah: ' + salesIssues.slice(0, 10).join(' | ') + (salesIssues.length > 10 ? ' | dan ' + (salesIssues.length - 10) + ' masalah lain.' : '.'));
     return parsedRows;
+  }
+
+  function consignmentPaymentStatus(qtyConsigned, qtyPaid, qtyRemaining) {
+    var paid = Number(qtyPaid || 0);
+    var remaining = Number(qtyRemaining || 0);
+    if (paid > 0 && remaining <= 0) return 'Lunas';
+    if (paid > 0) return 'Bayar Sebagian';
+    return 'Belum Dibayar';
   }
 
   function validateRewardInvoiceReferences(rewards, invoiceIds) {
@@ -534,6 +577,7 @@
     parsePaymentLedger: parsePaymentLedger,
     parseProductSummary: parseProductSummary,
     parseConsignmentBalances: parseConsignmentBalances,
+    consignmentPaymentStatus: consignmentPaymentStatus,
     validateRewardInvoiceReferences: validateRewardInvoiceReferences,
     suggestRewardInvoiceReferenceRepairs: suggestRewardInvoiceReferenceRepairs
   };
