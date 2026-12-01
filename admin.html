@@ -1257,7 +1257,7 @@
           { id: 'invoices', label: 'Invoice & Pembayaran', icon: 'receipt_long', href: '#invoices' },
           { id: 'store-search', label: 'Pencarian Toko', icon: 'storefront', href: '#store-search' },
           { id: 'consignment', label: 'Consignment', icon: 'inventory_2', href: '#consignment' },
-          { id: 'export', label: 'Export Data', icon: 'download', href: '#export' }
+          { id: 'export', label: 'Data & Impor', icon: 'download', href: '#export' }
         ],
         sales: [
           { id: 'dashboard', label: 'Dashboard Bulanan', icon: 'dashboard', href: '#dashboard' },
@@ -1279,7 +1279,7 @@
           { id: 'invoices', label: 'Invoice', icon: 'receipt_long', href: '#invoices' },
           { id: 'store-search', label: 'Toko', icon: 'storefront', href: '#store-search' },
           { id: 'consignment', label: 'Consignment', icon: 'inventory_2', href: '#consignment' },
-          { id: 'export', label: 'Export', icon: 'download', href: '#export' },
+          { id: 'export', label: 'Data & Impor', icon: 'download', href: '#export' },
         ],
         sales: [
           { id: 'dashboard', label: 'Dashboard', icon: 'dashboard', href: '#dashboard' },
@@ -3446,7 +3446,7 @@
           previousNavRoute = hash;
         }
         if (session.role !== 'admin' && (hash === 'upload' || hash === 'export')) {
-          showToast('Halaman Export Data hanya tersedia untuk Admin', 'error');
+          showToast('Halaman Data & Impor hanya tersedia untuk Admin', 'error');
           window.location.hash = '#dashboard';
           return;
         }
@@ -3553,7 +3553,7 @@
           viewInvoiceDetail.classList.remove('hidden');
           renderAdminInvoiceDetail(detailId);
         } else if (hash === 'export' || hash === 'upload') {
-          if (pageTitle) pageTitle.textContent = 'Export Data';
+          if (pageTitle) pageTitle.textContent = 'Data & Impor';
           if (statusBadgeText) statusBadgeText.textContent = 'Ekspor invoice dan kelola master data';
           if (statusBadgeContainer) statusBadgeContainer.classList.remove('hidden');
           if (headerToolbar) headerToolbar.classList.add('hidden');
