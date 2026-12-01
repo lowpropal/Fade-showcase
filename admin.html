@@ -330,8 +330,13 @@
               <span class="text-[11px] sm:text-xs font-semibold text-text-muted uppercase sm:tracking-wider whitespace-nowrap">Pembayaran Masuk</span>
               <span class="text-text-muted group-hover:text-accent transition-colors font-medium text-xs shrink-0"><span class="hidden sm:inline">↗ Detail</span><span class="sm:hidden text-xs">↗</span></span>
             </div>
-            <div class="mt-2 flex items-baseline gap-2 min-w-0">
+            <button id="kpiPembayaranTotalBtn" type="button" class="mt-2 min-h-[44px] flex items-center min-w-0 text-left cursor-pointer hover:text-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent rounded-md" aria-label="Lihat semua rincian Pembayaran Masuk">
               <span id="kpiPembayaranVal" class="text-[15px] sm:text-2xl lg:text-3xl font-bold text-text-primary tabular-nums tracking-tight whitespace-nowrap">Rp --</span>
+            </button>
+            <div class="mt-3 pt-2 border-t border-border-subtle flex flex-col gap-1 text-[11px] sm:text-xs">
+              <button id="kpiPembayaranOwnBtn" type="button" class="min-h-[44px] flex flex-col items-start justify-center sm:flex-row sm:items-center sm:justify-between gap-0 sm:gap-2 text-left rounded-md cursor-pointer hover:text-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent" aria-label="Lihat rincian pembayaran order sendiri"><span>Order sendiri</span><strong id="kpiPembayaranOwnVal" class="tabular-nums">Rp --</strong></button>
+              <button id="kpiPembayaranHandoverBtn" type="button" class="min-h-[44px] flex flex-col items-start justify-center sm:flex-row sm:items-center sm:justify-between gap-0 sm:gap-2 text-left rounded-md cursor-pointer hover:text-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent" aria-label="Lihat rincian pembayaran hasil limpahan"><span>Hasil limpahan</span><strong id="kpiPembayaranHandoverVal" class="tabular-nums">Rp --</strong></button>
+              <button id="kpiPembayaranUnknownBtn" type="button" class="hidden min-h-[44px] flex-col items-start justify-center sm:flex-row sm:items-center sm:justify-between gap-0 sm:gap-2 text-left rounded-md cursor-pointer hover:text-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent" aria-label="Lihat rincian pembayaran belum terpetakan"><span>Belum terpetakan</span><strong id="kpiPembayaranUnknownVal" class="tabular-nums">Rp --</strong></button>
             </div>
             <div class="mt-3 flex items-center gap-1.5 min-w-0">
               <span class="min-w-0 text-[11px] sm:text-xs leading-snug text-text-secondary font-medium whitespace-normal break-words"><span id="kpiPembayaranHint" class="block text-text-muted">Total terbayar invoice dengan tanggal bayar terakhir pada periode terpilih.</span><span id="kpiPembayaranSub" class="block mt-1">Dari 0 pcs terjual berdasarkan invoice.</span></span>
@@ -1204,7 +1209,7 @@
   <script src="./assets/js/engine/validator.js?v=20261122d"></script>
   <script src="./assets/js/engine/excel-importer.js?v=20261126f"></script>
   <script src="./assets/js/engine/master-data-importer.js?v=20261127a"></script>
-  <script src="./assets/js/engine/business-engine.js?v=20261201a"></script>
+  <script src="./assets/js/engine/business-engine.js?v=20261201b"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="./assets/js/store.js?v=20261201a"></script>
   <script src="./assets/js/supabase-auth.js?v=20261127a"></script>
@@ -2139,10 +2144,17 @@
           orderEmptyNote.textContent = 'Tidak ada invoice order pada periode ini.' + (lastOrderDate ? ' Order terakhir: ' + new Date(lastOrderDate + 'T00:00:00').toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' }) + '. Ubah periode untuk melihat riwayat.' : '');
         }
         document.getElementById('kpiPembayaranVal').textContent = summary.paymentDataAvailable ? 'Rp ' + summary.pembayaranMasuk.toLocaleString('id-ID') : 'Belum tersedia';
+        ['own', 'handover', 'unknown'].forEach(function (group) {
+          var suffix = group === 'own' ? 'Own' : (group === 'handover' ? 'Handover' : 'Unknown');
+          document.getElementById('kpiPembayaran' + suffix + 'Val').textContent = summary.paymentDataAvailable ? 'Rp ' + summary.paymentOriginTotals[group].toLocaleString('id-ID') : 'Belum tersedia';
+        });
+        var unknownPaymentBtn = document.getElementById('kpiPembayaranUnknownBtn');
+        unknownPaymentBtn.classList.toggle('hidden', !summary.paymentOriginTotals.unknown);
+        unknownPaymentBtn.classList.toggle('flex', !!summary.paymentOriginTotals.unknown);
         document.getElementById('kpiPembayaranHint').textContent = summary.paymentBasis === 'ledger'
           ? 'Kas dijumlahkan dari transaksi ledger berdasarkan tanggal dan Sales penagih.'
           : (summary.paymentBasis === 'invoice_snapshot'
-            ? 'Total terbayar invoice dengan tanggal bayar terakhir pada periode terpilih. Bukan rincian cicilan.'
+            ? 'Total terbayar invoice menurut tanggal bayar terakhir dan Sales KPI pembayaran. Pengelompokan bukan rincian cicilan.'
             : 'Data pembayaran belum tersedia di sumber master.');
         document.getElementById('kpiPembayaranSub').textContent = 'Dari ' + summary.qtyItemTerjual.toLocaleString('id-ID') + ' pcs terjual berdasarkan invoice.';
         document.getElementById('kpiOutstandingVal').textContent = 'Rp ' + summary.totalOutstanding.toLocaleString('id-ID');
@@ -3818,6 +3830,7 @@
       var drawerBackBtn = document.getElementById('drawerBackBtn');
       var kpiDrawerReturnState = null;
       var drawerOpener = null;
+      var activePaymentGroup = 'all';
 
       function openInvoiceRewardDrawer(invoiceId, renderOnly) {
         var inv = FADE_STORE.getInvoices().find(function (item) { return (item.id || item.invoice_id) === invoiceId; });
@@ -3938,9 +3951,10 @@
         document.getElementById('adminInvoiceDetailBackLabel').textContent = detailReturnHash === '#store-search' ? 'Kembali ke Pencarian Toko' : 'Kembali ke Invoice & Pembayaran';
       }
 
-      function openDrawer(kpiType, focusBack) {
+      function openDrawer(kpiType, focusBack, paymentGroup) {
         if (drawer.classList.contains('hidden')) drawerOpener = document.activeElement;
         kpiDrawerReturnState = null;
+        activePaymentGroup = kpiType === 'pembayaran' && ['own', 'handover', 'unknown'].indexOf(paymentGroup) !== -1 ? paymentGroup : 'all';
         drawerBackBtn.setAttribute('aria-label', 'Kembali ke halaman');
         document.getElementById('kpiStoreDirectoryBtn').classList.toggle('hidden', kpiType !== 'invoices');
         drawerBackdrop.classList.remove('hidden');
@@ -4020,9 +4034,10 @@
             achievement: 'Rincian Achievement & Target', qty: 'Rincian QTY Penjualan',
             revenue: 'Rincian Nilai Invoice', pembayaran: 'Rincian Pembayaran Masuk', invoices: 'Rincian Invoice & Outlet'
           };
-          drawerTitle.textContent = metricTitles[kpiType] || 'Rincian Transaksi';
+          var paymentGroupLabels = { own: 'Order sendiri', handover: 'Hasil limpahan', unknown: 'Belum terpetakan' };
+          drawerTitle.textContent = (metricTitles[kpiType] || 'Rincian Transaksi') + (kpiType === 'pembayaran' && activePaymentGroup !== 'all' ? ' · ' + paymentGroupLabels[activePaymentGroup] : '');
           var metricRows = kpiType === 'pembayaran'
-            ? drawerSummary.paymentTransactions.map(function (payment) {
+            ? drawerSummary.paymentTransactions.filter(function (payment) { return activePaymentGroup === 'all' || payment.originType === activePaymentGroup; }).map(function (payment) {
                 var invoice = allInvoices.find(function (item) { return String(item.id || item.invoice_id) === String(payment.invoiceId); }) || {};
                 return Object.assign({}, invoice, {
                   id: payment.invoiceId,
@@ -4030,6 +4045,8 @@
                   paymentDate: payment.date,
                   paymentAmount: payment.amount,
                   collectorName: payment.salesName,
+                  orderOwnerName: payment.orderSalesName,
+                  paymentOriginType: payment.originType,
                   paymentSourceType: payment.sourceType
                 });
               })
@@ -4048,11 +4065,14 @@
             : (kpiType === 'invoices'
               ? 'Portofolio PIC sekarang per 22 Nov 2026 · ' + metricRows.length + ' invoice'
               : 'Invoice pembentuk metrik pada periode ' + pContext.label + ' · ' + metricRows.length + ' invoice');
+          if (kpiType === 'pembayaran' && activePaymentGroup !== 'all') {
+            drawerSubtitle.textContent += ' · ' + paymentGroupLabels[activePaymentGroup] + ': Rp ' + drawerSummary.paymentOriginTotals[activePaymentGroup].toLocaleString('id-ID');
+          }
           if (kpiType === 'pembayaran' && drawerSummary.paymentBasis === 'invoice_snapshot') {
-            drawerContent.insertAdjacentHTML('beforeend', '<p class="rounded-lg border border-border-subtle bg-surface-1 p-3 text-[11px] leading-relaxed text-text-muted">Nominal memakai total terbayar pada invoice yang tanggal bayar terakhirnya berada di periode ini. Data sumber tidak merinci tiap cicilan, jadi angka ini bukan kas per tanggal transaksi.' + (drawerSummary.paymentMissingDetailsCount ? ' Di seluruh master, ' + drawerSummary.paymentMissingDetailsCount.toLocaleString('id-ID') + ' invoice dengan total bayar tetapi tanpa tanggal bayar atau Sales KPI pembayaran tidak masuk ringkasan.' : '') + '</p>');
+            drawerContent.insertAdjacentHTML('beforeend', '<p class="rounded-lg border border-border-subtle bg-surface-1 p-3 text-[11px] leading-relaxed text-text-muted">Nominal memakai total terbayar pada invoice yang tanggal bayar terakhirnya berada di periode ini. Order sendiri dan hasil limpahan dibandingkan dengan Sales KPI pembayaran pada master. Data sumber tidak merinci tiap cicilan, jadi angka ini bukan kas per tanggal transaksi.' + (drawerSummary.paymentMissingDetailsCount ? ' Di seluruh master, ' + drawerSummary.paymentMissingDetailsCount.toLocaleString('id-ID') + ' invoice dengan total bayar tetapi tanpa tanggal bayar atau Sales KPI pembayaran tidak masuk ringkasan.' : '') + '</p>');
           }
           if (metricRows.length === 0) {
-            drawerContent.insertAdjacentHTML('beforeend', '<p class="text-text-muted">' + (kpiType === 'pembayaran' && !drawerSummary.paymentDataAvailable ? 'Data pembayaran belum tersedia pada sumber master.' : (kpiType === 'pembayaran' ? 'Tidak ada invoice dengan pembayaran pada periode ini.' : 'Tidak ada invoice yang membentuk metrik ini pada rentang tanggal terpilih.')) + '</p>');
+            drawerContent.insertAdjacentHTML('beforeend', '<p class="text-text-muted">' + (kpiType === 'pembayaran' && !drawerSummary.paymentDataAvailable ? 'Data pembayaran belum tersedia pada sumber master.' : (kpiType === 'pembayaran' ? 'Tidak ada pembayaran ' + (activePaymentGroup === 'all' ? '' : paymentGroupLabels[activePaymentGroup].toLowerCase() + ' ') + 'pada periode ini.' : 'Tidak ada invoice yang membentuk metrik ini pada rentang tanggal terpilih.')) + '</p>');
           } else {
             var visibleMetricRows = kpiType === 'invoices' ? metricRows : metricRows.slice(0, 100);
             visibleMetricRows.forEach(function (inv) {
@@ -4071,7 +4091,7 @@
               var paidValue = Number(inv.paymentAmount != null ? inv.paymentAmount : (inv.paid_total_idr != null ? inv.paid_total_idr : (inv.paidTotal || 0)));
               var paymentOwner = inv.collectorName || FADE_ENGINE.getPaymentSalesName(inv);
               var paymentOrigin = kpiType === 'pembayaran'
-                ? (drawerSummary.paymentBasis === 'invoice_snapshot' ? 'Sales KPI pembayaran pada master: ' : 'Sales penagih: ') + paymentOwner
+                ? (drawerSummary.paymentBasis === 'invoice_snapshot' ? 'Sales KPI pembayaran pada master: ' : 'Sales penagih: ') + paymentOwner + ' · Pemilik order: ' + (inv.orderOwnerName || 'Belum terpetakan')
                 : '';
               var contribution = kpiType === 'qty' || kpiType === 'achievement'
                 ? qtyValue.toLocaleString('id-ID') + ' pcs'
@@ -4218,7 +4238,7 @@
       }
 
       function openKpiInvoiceDetail(invoiceId, kpiType) {
-        kpiDrawerReturnState = { kpiType: kpiType, scrollTop: drawerContent.scrollTop, invoiceId: invoiceId };
+        kpiDrawerReturnState = { kpiType: kpiType, paymentGroup: activePaymentGroup, scrollTop: drawerContent.scrollTop, invoiceId: invoiceId };
         var invoice = FADE_STORE.getInvoices().find(function (item) { return (item.id || item.invoice_id) === invoiceId; });
         if (!invoice) return;
         var state = FADE_ENGINE.evaluateInvoiceState(invoice, '2026-11-22');
@@ -4264,7 +4284,7 @@
           openStoreDetail(returnState.storeName, returnState.invoiceId);
           return;
         }
-        openDrawer(returnState.kpiType, false);
+        openDrawer(returnState.kpiType, false, returnState.paymentGroup);
         drawerContent.scrollTop = returnState.scrollTop;
         var invoiceCards = drawerContent.querySelectorAll('[data-invoice-id]');
         var returnCard = Array.prototype.find.call(invoiceCards, function (card) {
@@ -4289,16 +4309,24 @@
 
       document.querySelectorAll('.kpi-card').forEach(function (card) {
         if (card.getAttribute('data-kpi') === 'qty' || card.getAttribute('data-kpi') === 'revenue') { card.removeAttribute('tabindex'); card.removeAttribute('role'); return; }
-        card.tabIndex = 0;
+        if (card.getAttribute('data-kpi') === 'pembayaran') card.removeAttribute('tabindex');
+        else card.tabIndex = 0;
         card.classList.add('focus-visible:outline', 'focus-visible:outline-2', 'focus-visible:outline-accent', 'active:scale-[.99]', 'active:border-accent/50', 'focus-within:border-accent/50');
-        card.setAttribute('role', card.getAttribute('data-kpi') === 'outstanding' ? 'group' : 'button');
-        card.setAttribute('aria-label', 'Buka rincian ' + (card.querySelector('span') ? card.querySelector('span').textContent.trim() : 'metrik dashboard'));
+        card.setAttribute('role', card.getAttribute('data-kpi') === 'outstanding' || card.getAttribute('data-kpi') === 'pembayaran' ? 'group' : 'button');
+        card.setAttribute('aria-label', card.getAttribute('data-kpi') === 'pembayaran' ? 'Pembayaran Masuk' : 'Buka rincian ' + (card.querySelector('span') ? card.querySelector('span').textContent.trim() : 'metrik dashboard'));
         card.addEventListener('click', function () { openDrawer(card.getAttribute('data-kpi')); });
         card.addEventListener('keydown', function (event) {
           if (event.target === card && (event.key === 'Enter' || event.key === ' ')) {
             event.preventDefault();
             openDrawer(card.getAttribute('data-kpi'));
           }
+        });
+      });
+
+      [['kpiPembayaranTotalBtn', 'all'], ['kpiPembayaranOwnBtn', 'own'], ['kpiPembayaranHandoverBtn', 'handover'], ['kpiPembayaranUnknownBtn', 'unknown']].forEach(function (entry) {
+        document.getElementById(entry[0]).addEventListener('click', function (event) {
+          event.stopPropagation();
+          openDrawer('pembayaran', true, entry[1]);
         });
       });
 

@@ -279,6 +279,14 @@
       });
     }
 
+    var paymentOriginTotals = { own: 0, handover: 0, unknown: 0 };
+    paymentTransactions.forEach(function (payment) {
+      var collector = canonicalSalesName(payment.salesName);
+      var owner = canonicalSalesName(payment.orderSalesName);
+      payment.originType = !collector || !owner ? 'unknown' : (salesNamesMatch(collector, owner) ? 'own' : 'handover');
+      paymentOriginTotals[payment.originType] += payment.amount;
+    });
+
     // Outstanding and status describe the latest loaded portfolio snapshot, not the selected KPI period.
     var portfolioAsOf = snapshot;
     var bisaDitagihkan = 0;
@@ -416,6 +424,7 @@
       paymentBasis: paymentBasis,
       paymentMissingDetailsCount: paymentMissingDetailsCount,
       paymentTransactions: paymentTransactions,
+      paymentOriginTotals: paymentOriginTotals,
       qtyItemTerjual: qtyItemTerjual,
       totalCurrentPicInvoicesInScope: currentPicInvoices.length,
       currentPicInvoiceCount: currentPicInvoicesInRange.length,
