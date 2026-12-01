@@ -413,6 +413,9 @@
           };
         }) : null
       };
+      ['rewards', 'targets', 'payments', 'consignment'].forEach(function (key) {
+        if (payload[key] === null) delete payload[key];
+      });
       var result = await client.rpc('fade_import_master_dataset', { payload: payload });
       if (result.error) throw result.error;
     });
