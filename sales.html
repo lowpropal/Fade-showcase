@@ -2940,13 +2940,6 @@
 
       document.querySelectorAll('.kpi-card').forEach(function (card) {
         if (card.getAttribute('data-kpi') === 'qty') { card.removeAttribute('tabindex'); card.removeAttribute('role'); return; }
-        if (card.getAttribute('data-kpi') === 'pembayaran' && !FADE_STORE.getPaymentLedger().length) {
-          card.removeAttribute('tabindex');
-          card.removeAttribute('role');
-          card.setAttribute('aria-disabled', 'true');
-          card.classList.remove('cursor-pointer');
-          return;
-        }
         card.tabIndex = 0;
         card.classList.add('focus-visible:outline', 'focus-visible:outline-2', 'focus-visible:outline-accent', 'active:scale-[.99]', 'active:border-accent/50', 'focus-within:border-accent/50');
         card.setAttribute('role', 'button');
