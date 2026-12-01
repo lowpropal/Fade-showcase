@@ -115,17 +115,24 @@
     return n - 1;
   }
 
+  function getElementsByLocalName(node, name) {
+    var elements = node.getElementsByTagNameNS
+      ? node.getElementsByTagNameNS('*', name)
+      : node.getElementsByTagName(name);
+    return [].slice.call(elements);
+  }
+
   function parseWorksheetRows(xmlBytes, shared) {
     var dom = new DOMParser();
     var sh = dom.parseFromString(new TextDecoder('utf-8').decode(xmlBytes), 'application/xml');
-    return [].slice.call(sh.getElementsByTagName('row')).map(function (r) {
+    return getElementsByLocalName(sh, 'row').map(function (r) {
       var arr = [];
-      [].slice.call(r.getElementsByTagName('c')).forEach(function (c) {
+      getElementsByLocalName(r, 'c').forEach(function (c) {
         var idx = colIndexFromRef(c.getAttribute('r'));
         var t = c.getAttribute('t');
         var v = '';
-        var vn = c.getElementsByTagName('v')[0];
-        var isn = c.getElementsByTagName('t')[0];
+        var vn = getElementsByLocalName(c, 'v')[0];
+        var isn = getElementsByLocalName(c, 't')[0];
         if (t === 's' && vn) v = shared[+vn.textContent] || '';
         else if (t === 'inlineStr' && isn) v = isn.textContent;
         else if (vn) v = vn.textContent;
@@ -168,8 +175,8 @@
     var sharedKey = Object.keys(zip).find(function (k) { return k.endsWith('sharedstrings.xml'); });
     if (sharedKey && zip[sharedKey]) {
       var sd = dom.parseFromString(new TextDecoder('utf-8').decode(zip[sharedKey]), 'application/xml');
-      shared = [].slice.call(sd.getElementsByTagName('si')).map(function (si) {
-        return [].slice.call(si.getElementsByTagName('t')).map(function (t) { return t.textContent; }).join('');
+      shared = getElementsByLocalName(sd, 'si').map(function (si) {
+        return getElementsByLocalName(si, 't').map(function (t) { return t.textContent; }).join('');
       });
     }
 
@@ -184,13 +191,13 @@
     var relationTargets = {};
     if (zip[workbookKey]) {
       var wb = dom.parseFromString(new TextDecoder('utf-8').decode(zip[workbookKey]), 'application/xml');
-      sheetNames = [].slice.call(wb.getElementsByTagName('sheet')).map(function (sheet) {
+      sheetNames = getElementsByLocalName(wb, 'sheet').map(function (sheet) {
         return { name: sheet.getAttribute('name'), id: sheet.getAttribute('r:id') || sheet.getAttribute('id') };
       });
     }
     if (zip[relsKey]) {
       var rels = dom.parseFromString(new TextDecoder('utf-8').decode(zip[relsKey]), 'application/xml');
-      [].slice.call(rels.getElementsByTagName('Relationship')).forEach(function (rel) {
+      getElementsByLocalName(rels, 'Relationship').forEach(function (rel) {
         var target = String(rel.getAttribute('Target') || '').replace(/^\//, '');
         if (target.indexOf('xl/') !== 0) target = 'xl/' + target.replace(/^\.\//, '');
         relationTargets[rel.getAttribute('Id')] = target.replace(/\/+/g, '/');

@@ -3221,15 +3221,17 @@
             if (newConsignment) renderConsignment();
             showToast(uploadResult.historyPersisted === false ? 'Data tersimpan, tetapi riwayat unggahan belum tersinkron.' : (hasRewardReferenceNotes ? 'Impor berhasil dengan catatan yang perlu ditinjau.' : 'Impor ' + result.validCount + ' baris berhasil'), uploadResult.historyPersisted === false ? 'error' : undefined);
           } else {
+            var invalidRecords = Array.isArray(result.records) ? result.records.filter(function (record) { return !record._isValid; }) : [];
+            var hasRowValidationErrors = invalidRecords.length > 0;
             banner.className = 'rounded-xl p-4 flex flex-col gap-3 bg-status-danger/10 border border-status-danger/30';
-            bannerTitle.innerHTML = '<span class="material-symbols-outlined text-status-danger">error</span><span class="text-status-danger">Impor Dibatalkan (' + result.invalidCount + ' Invoice Perlu Diperiksa)</span>';
+            bannerTitle.innerHTML = '<span class="material-symbols-outlined text-status-danger">error</span><span class="text-status-danger">' + (result.error ? 'File Tidak Dapat Diproses' : 'Impor Dibatalkan (' + result.invalidCount + ' Invoice Perlu Diperiksa)') + '</span>';
             bannerBadge.className = 'text-[10px] px-2 py-0.5 rounded-full font-semibold uppercase bg-status-danger text-white';
             bannerBadge.textContent = 'DIBATALKAN';
-            bannerDesc.textContent = 'Ada invoice yang tidak lolos validasi. Data existing tetap aman; lihat baris dan alasan yang perlu diperiksa di bawah.';
+            bannerDesc.textContent = result.error || 'Ada invoice yang tidak lolos validasi. Data existing tetap aman; lihat baris dan alasan yang perlu diperiksa di bawah.';
 
-            defectsContainer.classList.remove('hidden');
+            defectsContainer.classList.toggle('hidden', !hasRowValidationErrors);
             defectsBody.innerHTML = '';
-            result.records.filter(function (r) { return !r._isValid; }).forEach(function (rec) {
+            invalidRecords.forEach(function (rec) {
               var tr = document.createElement('tr');
               tr.className = 'hover:bg-surface-2 transition-colors';
               var errTypes = rec._errors.map(function (e) { return e.type; }).join(', ');
@@ -3250,7 +3252,7 @@
               invalidCount: result.invalidCount || 0,
               uploadedBy: session.name + ' (Admin)',
               status: 'Failed',
-              notes: result.invalidCount + ' baris cacat terdeteksi'
+              notes: result.error || ((result.invalidCount || 0) + ' invoice tidak lolos validasi')
             };
             var failedHistorySync = await FADE_STORE.recordUploadHistoryAsync(failedUploadHistory);
             renderUploadHistory();
