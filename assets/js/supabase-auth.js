@@ -16,6 +16,7 @@
       routeForRole: function (role) { return role === 'sales' ? './sales.html#dashboard' : './admin.html#dashboard'; },
       loadDataset: async function () { throw new Error('Data dashboard belum bisa dimuat.'); },
       persistInvoices: async function () { throw new Error('Layanan penyimpanan belum tersedia.'); },
+      persistMasterDataset: async function () { throw new Error('Impor master atomik belum tersedia.'); },
       persistPaymentLedger: async function () { throw new Error('Layanan ledger pembayaran belum tersedia.'); },
       persistRewards: async function () { throw new Error('Layanan penyimpanan belum tersedia.'); },
       persistTargets: async function () { throw new Error('Layanan penyimpanan belum tersedia.'); },
@@ -353,6 +354,70 @@
     });
   }
 
+  function persistMasterDataset(invoices, rewards, targets, payments, consignment) {
+    var session = root.FADE_STORE.getActiveSession();
+    if (!session || session.role !== 'admin') return Promise.reject(new Error('Impor master hanya dapat dilakukan oleh Admin.'));
+    return enqueueWrite(async function () {
+      var payload = {
+        invoices: (invoices || []).map(serializeInvoice),
+        rewards: Array.isArray(rewards) ? rewards.filter(function (reward) {
+          return Boolean(reward.id || reward.reward_id || reward.rewardId);
+        }).map(function (reward) {
+          var month = String(reward.period || reward.sourceInvoiceMonth || reward.source_invoice_month || reward.bulanInvoiceSumber || '').slice(0, 10);
+          return {
+            id: reward.id || reward.reward_id || reward.rewardId,
+            store_id: reward.storeId || reward.store_id || reward.clientId || reward.client_id,
+            period: month.length === 7 ? month + '-01' : month,
+            data: reward
+          };
+        }) : null,
+        targets: Array.isArray(targets) ? targets.map(function (target) {
+          var parts = String(target.key || '').split('|');
+          var period = String(target.period || parts[1] || '').slice(0, 7);
+          var targetSet = target.targetSet !== false && target.target != null && String(target.target).trim() !== '';
+          return {
+            sales_id: target.salesId || parts[0],
+            period: period + '-01',
+            target_qty: targetSet ? Number(target.target) : 0,
+            data: Object.assign({}, target.data || {}, { targetSet: targetSet })
+          };
+        }) : null,
+        payments: Array.isArray(payments) ? payments.map(function (payment) {
+          return {
+            id: payment.id || payment.payment_id,
+            invoice_id: payment.invoiceId || payment.invoice_id,
+            payment_date: payment.date || payment.payment_date,
+            amount: Number(payment.amount != null ? payment.amount : (payment.amount_idr || 0)),
+            sales_id: payment.salesId || payment.sales_id,
+            data: Object.assign({}, payment, { salesName: payment.salesName || payment.sales_name || '' })
+          };
+        }) : null,
+        consignment: Array.isArray(consignment) ? consignment.map(function (row) {
+          return {
+            id: row.id,
+            client_id: row.clientId,
+            store_name: row.storeName,
+            sales_id: row.salesId || null,
+            sales_name: row.salesName || '',
+            sku: row.sku,
+            product_name: row.productName || '',
+            category: row.category || '',
+            qty_consigned: Number(row.qtyConsigned || 0),
+            qty_paid: Number(row.qtyPaid || 0),
+            qty_returned: Number(row.qtyReturned || 0),
+            qty_remaining: Number(row.qtyRemaining || 0),
+            remaining_value: Number(row.remainingValue || 0),
+            physical_qty: row.physicalQty == null ? null : Number(row.physicalQty),
+            stock_status: row.stockStatus || '',
+            data: row
+          };
+        }) : null
+      };
+      var result = await client.rpc('fade_import_master_dataset', { payload: payload });
+      if (result.error) throw result.error;
+    });
+  }
+
   function persistPaymentLedger(payments, previousIds) {
     var session = root.FADE_STORE.getActiveSession();
     if (!session || session.role !== 'admin') return Promise.reject(new Error('Ledger pembayaran hanya dapat diperbarui oleh Admin.'));
@@ -499,6 +564,7 @@
     persistUploadHistory: persistUploadHistory,
     deleteUploadHistory: deleteUploadHistory,
     persistInvoices: persistInvoices,
+    persistMasterDataset: persistMasterDataset,
     persistPaymentLedger: persistPaymentLedger,
     persistRewards: persistRewards,
     persistTargets: persistTargets,

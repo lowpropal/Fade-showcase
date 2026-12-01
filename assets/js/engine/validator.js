@@ -142,6 +142,8 @@
       errors.push({ field: 'qty', type: 'MISSING_QTY', message: 'Missing required QTY' });
     } else if (parsedQty === null) {
       errors.push({ field: 'qty', type: 'WRONG_TYPE_QTY', message: 'Text where integer quantity expected: ' + rawQty });
+    } else if (!Number.isInteger(parsedQty)) {
+      errors.push({ field: 'qty', type: 'NON_INTEGER_QTY', message: 'Quantity must be a whole number: ' + parsedQty });
     } else if (parsedQty <= 0) {
       if (parsedQty === 0) {
         errors.push({ field: 'qty', type: 'ZERO_QTY', message: 'Quantity must be positive (received 0)' });
@@ -173,6 +175,10 @@
       errors.push({ field: 'paid_total_idr', type: 'INVALID_PAID', message: 'Invalid paid amount' });
     } else if (parsedTotal !== null && parsedPaid > parsedTotal) {
       errors.push({ field: 'paid_total_idr', type: 'PAYMENT_EXCEEDS_TOTAL', message: 'Paid ' + parsedPaid + ' against ' + parsedTotal + ' total' });
+    }
+    var parsedOutstanding = record.outstanding_idr != null ? parseNumber(record.outstanding_idr) : null;
+    if (parsedOutstanding !== null && parsedOutstanding < 0) {
+      errors.push({ field: 'outstanding_idr', type: 'NEGATIVE_OUTSTANDING', message: 'Outstanding cannot be negative: ' + parsedOutstanding });
     }
 
     // 8. Due date & Last payment date validation if present

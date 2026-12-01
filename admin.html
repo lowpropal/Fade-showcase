@@ -3012,6 +3012,26 @@
           var newTargets = Array.isArray(workbookRows.Sales_Monthly)
             ? FADE_MASTER_IMPORTER.parseSalesTargets(workbookRows.Sales_Monthly, FADE_STORE.getSalesList())
             : null;
+          var newConsignment = null;
+          var unassignedConsignmentRows = [];
+          if (Array.isArray(workbookRows.Consignment_Saldo)) {
+            newConsignment = FADE_MASTER_IMPORTER.parseConsignmentBalances(
+              workbookRows.Consignment_Saldo,
+              FADE_STORE.getSalesList(),
+              workbookRows.Ringkasan_Toko,
+              { allowUnmappedSales: true }
+            );
+            if (!newConsignment.length) throw new Error('Sheet Consignment_Saldo tidak memuat baris saldo.');
+            unassignedConsignmentRows = newConsignment.filter(function (row) { return !row.salesId; });
+            if (unassignedConsignmentRows.length) {
+              var unassignedSalesNames = Array.from(new Set(unassignedConsignmentRows.map(function (row) { return row.sourceSalesName || 'No Sales'; })));
+              if (!window.confirm(unassignedConsignmentRows.length + ' baris Consignment tidak dapat dihubungkan ke akun Sales (' + unassignedSalesNames.join(', ') + '). Baris tersebut akan disimpan dengan PIC "Belum ditentukan", tidak dikaitkan ke akun mana pun, dan tetap dapat diperiksa Admin. Lanjutkan impor seluruh master?')) {
+                banner.classList.add('hidden');
+                fileInput.value = '';
+                return;
+              }
+            }
+          }
           var result = FADE_IMPORTER.processParsedRows(rawRows, { cutoff: '2026-11-22' });
 
           if (result.success && result.isClean) {
@@ -3032,6 +3052,7 @@
             var rewardRows = workbookRows.Client_Reward_Tracking;
             var newRewards = null;
             var rewardReferenceIssues = [];
+            var rewardReferenceRepairs = [];
             if (Array.isArray(rewardRows) && rewardRows.length > 1) {
               var rewardHeaders = (rewardRows[0] || []).map(function (h) { return String(h || '').trim().toLowerCase(); });
               function rewardValue(row, key) {
@@ -3087,15 +3108,29 @@
               }
               rewardReferenceIssues = FADE_MASTER_IMPORTER.validateRewardInvoiceReferences(newRewards, result.records.map(function (record) { return record.invoice_id; }));
               if (rewardReferenceIssues.length) {
-                var rewardReferenceSummary = rewardReferenceIssues.slice(0, 5).map(function (issue) {
-                  return 'baris ' + issue.row + ' (' + issue.rewardId + ') menunjuk invoice ' + issue.invoiceId;
+                var repairSuggestions = FADE_MASTER_IMPORTER.suggestRewardInvoiceReferenceRepairs(newRewards, result.records, rewardReferenceIssues);
+                var suggestedRepairs = repairSuggestions.filter(function (issue) { return !!issue.suggestedInvoiceId; });
+                var unresolvedRewardReferences = repairSuggestions.filter(function (issue) { return !issue.suggestedInvoiceId; });
+                var rewardReferenceSummary = repairSuggestions.slice(0, 5).map(function (issue) {
+                  return 'baris ' + issue.row + ' (' + issue.rewardId + '): ' + issue.invoiceId + (issue.suggestedInvoiceId ? ' dapat dicocokkan ke ' + issue.suggestedInvoiceId : ' tidak punya pasangan unik');
                 }).join('; ');
-                var skippedRewardRows = new Set(rewardReferenceIssues.map(function (issue) { return issue.row; }));
-                if (!window.confirm('Ada ' + skippedRewardRows.size + ' reward dengan referensi invoice yang tidak ditemukan. Reward tersebut tidak akan diimpor atau masuk ke perhitungan reward. Invoice dan data valid lainnya tetap diperbarui.\n\n' + rewardReferenceSummary + (rewardReferenceIssues.length > 5 ? '; dan ' + (rewardReferenceIssues.length - 5) + ' referensi lain.' : '') + '\n\nLanjutkan impor dengan catatan ini?')) {
+                var skippedRewardIndexes = new Set(unresolvedRewardReferences.map(function (issue) { return issue.rewardIndex; }));
+                if (!window.confirm('Ada referensi invoice reward yang tidak ditemukan. Pasangan unik berdasarkan ID toko, nama toko, bulan, dan nilai invoice akan diperbaiki setelah persetujuan. Reward tanpa pasangan unik akan dilewati. Invoice dan data valid lainnya tetap diperbarui.\n\n' + rewardReferenceSummary + (repairSuggestions.length > 5 ? '; dan ' + (repairSuggestions.length - 5) + ' referensi lain.' : '') + '\n\nLanjutkan impor?')) {
                   banner.classList.add('hidden');
+                  fileInput.value = '';
                   return;
                 }
-                newRewards = newRewards.filter(function (reward, index) { return !skippedRewardRows.has(index + 2); });
+                suggestedRepairs.forEach(function (issue) {
+                  var reward = newRewards[issue.rewardIndex];
+                  if (reward.primaryInvoiceId === issue.invoiceId) reward.primaryInvoiceId = issue.suggestedInvoiceId;
+                  reward.relatedInvoiceIds = String(reward.relatedInvoiceIds || '').split(/[;,\n|]+/).map(function (invoiceId) {
+                    return invoiceId.trim() === issue.invoiceId ? issue.suggestedInvoiceId : invoiceId.trim();
+                  }).filter(Boolean).join('; ');
+                });
+                rewardReferenceRepairs = suggestedRepairs;
+                rewardReferenceIssues = unresolvedRewardReferences;
+                newRewards = newRewards.filter(function (reward, index) { return !skippedRewardIndexes.has(index); });
+                if (!newRewards.length && unresolvedRewardReferences.length) newRewards = null;
               }
             }
             var newInvoices = result.records.map(function (r) {
@@ -3136,6 +3171,7 @@
               };
             });
 
+            var unassignedConsignmentSales = Array.from(new Set(unassignedConsignmentRows.map(function (row) { return row.sourceSalesName || 'No Sales'; })));
             var uploadId = 'upl_' + Date.now();
             var uploadResult = await FADE_STORE.saveUploadWithSnapshotAsync(newInvoices, {
               id: uploadId,
@@ -3143,21 +3179,32 @@
               filename: file.name,
               rowsIngested: newInvoices.length,
               validCount: result.validCount,
-              invalidCount: rewardReferenceIssues.length ? new Set(rewardReferenceIssues.map(function (issue) { return issue.row; })).size : 0,
+              invalidCount: new Set(rewardReferenceIssues.map(function (issue) { return issue.row; })).size,
               uploadedBy: session.name + ' (Admin)',
               status: 'Success',
               hasSnapshot: true,
-              notes: 'Header Baris ' + (result.headerRowIndex + 1) + (newRewards ? ' · ' + newRewards.length + ' data reward' : '') + (newTargets ? ' · ' + newTargets.length + ' target sales' : '') + (rewardReferenceIssues.length ? ' · REWARD_DILEWATI: ' + rewardReferenceIssues.map(function (issue) { return 'baris ' + issue.row + ' (' + issue.rewardId + ') invoice ' + issue.invoiceId; }).join('; ') : '')
-            }, newRewards, newTargets, newPaymentLedger);
+              notes: 'Header Baris ' + (result.headerRowIndex + 1) + (newRewards ? ' · ' + newRewards.length + ' data reward' : '') + (newTargets ? ' · ' + newTargets.length + ' target sales' : '') + (newConsignment ? ' · ' + newConsignment.length + ' saldo consignment' : '') + (unassignedConsignmentRows.length ? ' · PIC_CONSIGNMENT_BELUM_DITENTUKAN: ' + unassignedConsignmentRows.length + ' baris (' + unassignedConsignmentSales.join(', ') + ')' : '') + (rewardReferenceRepairs.length ? ' · REWARD_DIPERBAIKI: ' + rewardReferenceRepairs.map(function (issue) { return 'baris ' + issue.row + ' (' + issue.rewardId + ') ' + issue.invoiceId + ' → ' + issue.suggestedInvoiceId; }).join('; ') : '') + (rewardReferenceIssues.length ? ' · REWARD_DILEWATI: ' + rewardReferenceIssues.map(function (issue) { return 'baris ' + issue.row + ' (' + issue.rewardId + ') invoice ' + issue.invoiceId; }).join('; ') : '')
+            }, newRewards, newTargets, newPaymentLedger, newConsignment);
             if (!uploadResult.success) throw new Error(uploadResult.reason || 'Penyimpanan dataset gagal.');
 
-            banner.className = rewardReferenceIssues.length ? 'rounded-xl p-4 flex flex-col gap-3 bg-status-warning/10 border border-status-warning/30' : 'rounded-xl p-4 flex flex-col gap-3 bg-status-success/10 border border-status-success/30';
-            bannerTitle.textContent = rewardReferenceIssues.length ? 'Impor berhasil dengan catatan' : 'Impor berhasil';
-            bannerBadge.className = rewardReferenceIssues.length ? 'text-[10px] px-2 py-0.5 rounded-full font-semibold uppercase bg-status-warning/15 text-status-warning border border-status-warning/30' : 'text-[10px] px-2 py-0.5 rounded-full font-semibold uppercase bg-status-success text-white';
-            bannerBadge.textContent = rewardReferenceIssues.length ? 'PERLU DICEK' : 'PASSED';
-            bannerDesc.textContent = result.validCount + ' invoice berhasil diproses.' + (newRewards ? ' ' + newRewards.length + ' reward valid diperbarui.' : '') + (rewardReferenceIssues.length ? ' ' + new Set(rewardReferenceIssues.map(function (issue) { return issue.row; })).size + ' reward dilewati karena referensi invoice tidak ditemukan. Perbaiki di master sebelum unggahan berikutnya.' : '') + (uploadResult.historyPersisted === false ? ' Riwayat belum tersinkron ke server.' : '');
-            defectsContainer.classList.toggle('hidden', !rewardReferenceIssues.length);
+            var hasRewardReferenceNotes = rewardReferenceRepairs.length > 0 || rewardReferenceIssues.length > 0 || unassignedConsignmentRows.length > 0;
+            banner.className = hasRewardReferenceNotes ? 'rounded-xl p-4 flex flex-col gap-3 bg-status-warning/10 border border-status-warning/30' : 'rounded-xl p-4 flex flex-col gap-3 bg-status-success/10 border border-status-success/30';
+            bannerTitle.textContent = rewardReferenceIssues.length || unassignedConsignmentRows.length ? 'Impor berhasil dengan catatan' : (rewardReferenceRepairs.length ? 'Impor berhasil, referensi reward dikoreksi' : 'Impor berhasil');
+            bannerBadge.className = hasRewardReferenceNotes ? 'text-[10px] px-2 py-0.5 rounded-full font-semibold uppercase bg-status-warning/15 text-status-warning border border-status-warning/30' : 'text-[10px] px-2 py-0.5 rounded-full font-semibold uppercase bg-status-success text-white';
+            bannerBadge.textContent = hasRewardReferenceNotes ? 'PERLU DICEK' : 'PASSED';
+            bannerDesc.textContent = result.validCount + ' invoice berhasil diproses.' + (newRewards ? ' ' + newRewards.length + ' reward diperbarui.' : '') + (newTargets ? ' ' + newTargets.length + ' target Sales diperbarui.' : '') + (newConsignment ? ' ' + newConsignment.length + ' saldo Consignment diperbarui.' : '') + (unassignedConsignmentRows.length ? ' ' + unassignedConsignmentRows.length + ' baris Consignment disimpan tanpa atribusi PIC dan perlu ditinjau Admin.' : '') + (rewardReferenceRepairs.length ? ' ' + rewardReferenceRepairs.length + ' referensi reward diperbaiki dengan persetujuan Admin.' : '') + (rewardReferenceIssues.length ? ' ' + new Set(rewardReferenceIssues.map(function (issue) { return issue.row; })).size + ' reward dilewati karena tidak ada pasangan invoice yang unik. Periksa baris tersebut di master.' : '') + (uploadResult.historyPersisted === false ? ' Riwayat belum tersinkron ke server.' : '');
+            defectsContainer.classList.toggle('hidden', !hasRewardReferenceNotes);
             defectsBody.innerHTML = '';
+            rewardReferenceRepairs.forEach(function (issue) {
+              var tr = document.createElement('tr');
+              [String(issue.row), 'Referensi reward dikoreksi', issue.rewardId + ': ' + issue.invoiceId + ' menjadi ' + issue.suggestedInvoiceId].forEach(function (value) {
+                var td = document.createElement('td');
+                td.className = 'py-2 px-3 text-text-secondary';
+                td.textContent = value;
+                tr.appendChild(td);
+              });
+              defectsBody.appendChild(tr);
+            });
             rewardReferenceIssues.forEach(function (issue) {
               var tr = document.createElement('tr');
               [String(issue.row), 'Reward dilewati', issue.rewardId + ': invoice ' + issue.invoiceId + ' tidak ada di Invoice_Collection'].forEach(function (value) {
@@ -3168,10 +3215,21 @@
               });
               defectsBody.appendChild(tr);
             });
+            unassignedConsignmentRows.forEach(function (row) {
+              var tr = document.createElement('tr');
+              [String(row._sourceRow || ''), 'PIC belum ditentukan', (row.sourceSalesName || 'No Sales') + ': ' + row.storeName + ' · ' + row.sku].forEach(function (value) {
+                var td = document.createElement('td');
+                td.className = 'py-2 px-3 text-text-secondary';
+                td.textContent = value;
+                tr.appendChild(td);
+              });
+              defectsBody.appendChild(tr);
+            });
 
             renderUploadHistory();
             renderAll();
-            showToast(uploadResult.historyPersisted === false ? 'Data tersimpan, tetapi riwayat unggahan belum tersinkron.' : (rewardReferenceIssues.length ? 'Impor berhasil dengan catatan: reward yang tidak cocok dilewati.' : 'Impor ' + result.validCount + ' baris berhasil'), uploadResult.historyPersisted === false ? 'error' : undefined);
+            if (newConsignment) renderConsignment();
+            showToast(uploadResult.historyPersisted === false ? 'Data tersimpan, tetapi riwayat unggahan belum tersinkron.' : (hasRewardReferenceNotes ? 'Impor berhasil dengan catatan yang perlu ditinjau.' : 'Impor ' + result.validCount + ' baris berhasil'), uploadResult.historyPersisted === false ? 'error' : undefined);
           } else {
             banner.className = 'rounded-xl p-4 flex flex-col gap-3 bg-status-danger/10 border border-status-danger/30';
             bannerTitle.innerHTML = '<span class="material-symbols-outlined text-status-danger">error</span><span class="text-status-danger">Impor Ditolak (Ditemukan ' + result.invalidCount + ' Baris Cacat)</span>';
@@ -3214,7 +3272,7 @@
           bannerBadge.className = 'text-[10px] px-2 py-0.5 rounded-full font-semibold uppercase bg-status-danger text-white';
           bannerBadge.textContent = 'ERROR';
           bannerDesc.textContent = err.backendSave
-            ? 'Server menolak sebagian data. Tampilan sudah dimuat ulang dari data server. Periksa data sebelum mencoba kembali.'
+            ? 'Transaksi impor dibatalkan oleh server. Tampilan dimuat ulang dari data server; dataset sebelumnya tetap menjadi acuan. Periksa migrasi dan pesan error sebelum mencoba kembali.'
             : 'Error: ' + err.message;
           if (err.backendSave) renderAll();
         }
@@ -3236,9 +3294,10 @@
 
         list.slice(0, 10).forEach(function (h) {
           var dateStr = new Date(h.timestamp).toLocaleString('id-ID');
-          var hasRewardWarnings = h.status === 'Success' && String(h.notes || '').includes('REWARD_DILEWATI:');
-          var displayStatus = hasRewardWarnings ? 'Berhasil dengan catatan' : h.status;
-          var statusClass = hasRewardWarnings ? 'text-status-warning font-semibold' : (h.status === 'Success' ? 'text-status-success font-semibold' : (h.status === 'RolledBack' ? 'text-text-secondary font-semibold' : 'text-status-danger font-semibold'));
+          var hasImportWarnings = h.status === 'Success' && /REWARD_DILEWATI:|REWARD_DIPERBAIKI:|PIC_CONSIGNMENT_BELUM_DITENTUKAN:/.test(String(h.notes || ''));
+          var warningSummary = String(h.notes || '').split(' · ').filter(function (note) { return /REWARD_DILEWATI:|REWARD_DIPERBAIKI:|PIC_CONSIGNMENT_BELUM_DITENTUKAN:/.test(note); }).join(' · ');
+          var displayStatus = hasImportWarnings ? 'Berhasil dengan catatan' : h.status;
+          var statusClass = hasImportWarnings ? 'text-status-warning font-semibold' : (h.status === 'Success' ? 'text-status-success font-semibold' : (h.status === 'RolledBack' ? 'text-text-secondary font-semibold' : 'text-status-danger font-semibold'));
           var valid = h.validCount != null ? h.validCount : (h.status === 'Success' ? h.rowsIngested : 0);
           var invalid = h.invalidCount != null ? h.invalidCount : 0;
           var hKey = h.id || h.timestamp;
@@ -3284,7 +3343,7 @@
           if (mobileList) {
             var card = document.createElement('div');
             card.className = 'p-4 rounded-xl bg-surface-2 border border-border-subtle flex flex-col gap-3 shadow-sm';
-            var statusBadge = hasRewardWarnings
+            var statusBadge = hasImportWarnings
               ? '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-status-warning/15 text-status-warning">Dengan catatan</span>'
               : h.status === 'Success'
               ? '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-status-success/15 text-status-success">Success</span>'
@@ -3301,7 +3360,7 @@
                 '</div>' +
                 '<div class="shrink-0">' + statusBadge + '</div>' +
               '</div>' +
-              (hasRewardWarnings ? '<p class="text-[11px] leading-snug text-status-warning break-words">' + esc(String(h.notes).split('REWARD_DILEWATI: ')[1] || 'Reward dengan referensi invoice tidak ditemukan dan tidak diimpor.') + '</p>' : '') +
+              (hasImportWarnings ? '<p class="text-[11px] leading-snug text-status-warning break-words">' + esc(warningSummary) + '</p>' : '') +
               '<div class="grid grid-cols-3 gap-2 pt-2.5 border-t border-border-subtle text-[11px]">' +
                 '<div>' +
                   '<span class="text-text-muted block text-[10px] uppercase tracking-wider">Diproses</span>' +
@@ -4418,13 +4477,21 @@
         if (session.role !== 'admin') { showToast('Impor Consignment hanya dapat dilakukan Admin.', 'error'); return; }
         try {
           var workbook = await FADE_XLSX_READER.parseXlsxWorkbook(file);
-          var rows = FADE_MASTER_IMPORTER.parseConsignmentBalances(workbook.Consignment_Saldo, FADE_STORE.getSalesList(), workbook.Ringkasan_Toko);
+          var rows = FADE_MASTER_IMPORTER.parseConsignmentBalances(workbook.Consignment_Saldo, FADE_STORE.getSalesList(), workbook.Ringkasan_Toko, { allowUnmappedSales: true });
           if (!rows.length) throw new Error('Sheet Consignment_Saldo tidak memuat baris saldo.');
+          var unmappedRows = rows.filter(function (row) { return row.salesMappingStatus === 'unmapped'; });
+          if (unmappedRows.length) {
+            var unknownNames = Array.from(new Set(unmappedRows.map(function (row) { return row.sourceSalesName; })));
+            if (!window.confirm(unmappedRows.length + ' baris Consignment mencantumkan Sales yang belum punya akun: ' + unknownNames.join(', ') + '. Baris ini akan disimpan dengan PIC "Belum ditentukan" dan tidak dikaitkan ke akun Sales. Nama sumber tetap disimpan untuk pemeriksaan Admin. Lanjutkan impor?')) {
+              input.value = '';
+              return;
+            }
+          }
           if (!FADE_STORE.saveConsignmentBalances(rows)) throw new Error('Snapshot gagal disimpan.');
           await FADE_STORE.waitForPendingWrites();
           input.value = '';
           renderConsignment();
-          showToast(rows.length.toLocaleString('id-ID') + ' baris saldo berhasil diimpor.');
+          showToast(rows.length.toLocaleString('id-ID') + ' baris saldo berhasil diimpor.' + (unmappedRows.length ? ' ' + unmappedRows.length + ' baris disimpan tanpa atribusi Sales.' : ''));
         } catch (error) {
           console.error('Consignment import failed', error);
           showToast(error.message || 'File Consignment gagal diproses.', 'error');

@@ -160,8 +160,8 @@
         continue;
       }
       var target = targetSet ? root.FADE_VALIDATOR.parseNumber(rawTarget) : null;
-      if (targetSet && (target == null || target < 0)) {
-        issues.push('baris ' + (i + 1) + ' (' + name + ', ' + period + '): Target_PCS harus berupa angka nol atau lebih');
+      if (targetSet && (target == null || target < 0 || !Number.isInteger(target))) {
+        issues.push('baris ' + (i + 1) + ' (' + name + ', ' + period + '): Target_PCS harus berupa bilangan bulat nol atau lebih');
         continue;
       }
       var key = salesId + '|' + period;
@@ -299,8 +299,8 @@
         issues.push('baris ' + item._sourceRow + ': Payment_ID "' + (paymentId || '(kosong)') + '" tidak ditemukan pada Payment_Ledger');
         return;
       }
-      if (!sku || qty == null || qty <= 0) {
-        issues.push('baris ' + item._sourceRow + ': SKU wajib dan Qty_Dibayar harus lebih besar dari nol');
+      if (!sku || qty == null || qty <= 0 || !Number.isInteger(qty)) {
+        issues.push('baris ' + item._sourceRow + ': SKU wajib dan Qty_Dibayar harus berupa bilangan bulat lebih besar dari nol');
         return;
       }
       var invoice = invoices.get(payment.invoiceId);
@@ -356,7 +356,8 @@
     }).filter(Boolean);
   }
 
-  function parseConsignmentBalances(rawRows, salesList, storeSummaryRows) {
+  function parseConsignmentBalances(rawRows, salesList, storeSummaryRows, options) {
+    options = options || {};
     var rows = readSheetObjects(rawRows, ['client_id', 'nama_toko', 'sku', 'qty_sisa']);
     var salesByName = buildSalesMap(salesList);
     var storeSummaryByClient = new Map();
@@ -381,30 +382,48 @@
       var sku = String(row.sku || '').trim();
       var salesName = String(row.sales_saat_ini || '').trim();
       var salesId = salesByName.get(normalizeName(salesName));
-      var unassignedTemporaryStore = /^TMP[-_]/i.test(clientId) && !salesName;
-      if (!salesId && !unassignedTemporaryStore) {
+      var unassignedTemporaryStore = /^(?:TMP|TEMP)[-_]/i.test(clientId) && !salesName;
+      var unassignedNoSales = normalizeName(salesName) === 'no sales';
+      var missingSales = !salesName && !unassignedTemporaryStore;
+      var unmappedSales = !!salesName && !salesId && !unassignedTemporaryStore && !unassignedNoSales;
+      if (missingSales || (unmappedSales && !options.allowUnmappedSales)) {
         salesIssues.push('baris ' + row._sourceRow + ' (' + clientId + '): kolom "Sales_Saat_Ini_PIC" berisi PIC "' + (salesName || '(kosong)') + '" yang belum cocok dengan akun Sales');
         return null;
       }
       var quantities = [row.qty_titip, row.qty_terbayar, row.qty_retur_rusak, row.qty_sisa];
-      if (quantities.some(function (value) { return value != null && String(value).trim() !== '' && (!Number.isFinite(Number(value)) || Number(value) < 0); })) {
-        throw new Error('Consignment_Saldo baris ' + row._sourceRow + ': Qty_Titip, Qty_Terbayar, Qty_Retur_Rusak, dan Qty_Sisa harus berupa angka nol atau lebih.');
+      if (quantities.some(function (value) {
+        if (value == null || String(value).trim() === '') return false;
+        var parsed = root.FADE_VALIDATOR.parseNumber(value);
+        return parsed == null || !Number.isInteger(parsed) || parsed < 0;
+      })) {
+        throw new Error('Consignment_Saldo baris ' + row._sourceRow + ': Qty_Titip, Qty_Terbayar, Qty_Retur_Rusak, dan Qty_Sisa harus berupa bilangan bulat nol atau lebih.');
+      }
+      var physicalQty = row.qty_hitung_fisik == null || String(row.qty_hitung_fisik).trim() === '' ? null : root.FADE_VALIDATOR.parseNumber(row.qty_hitung_fisik);
+      if (physicalQty != null && (!Number.isInteger(physicalQty) || physicalQty < 0)) {
+        throw new Error('Consignment_Saldo baris ' + row._sourceRow + ': Qty_Hitung_Fisik harus berupa bilangan bulat nol atau lebih.');
+      }
+      var remainingValue = row.subtotal_sisa_idr == null || String(row.subtotal_sisa_idr).trim() === '' ? 0 : root.FADE_VALIDATOR.parseNumber(row.subtotal_sisa_idr);
+      if (remainingValue == null || remainingValue < 0) {
+        throw new Error('Consignment_Saldo baris ' + row._sourceRow + ': Subtotal_Sisa_IDR harus berupa angka nol atau lebih.');
       }
       var storeSummary = storeSummaryByClient.get(clientId) || {};
       return {
         id: clientId + ':' + sku + ':' + row._sourceRow,
+        _sourceRow: row._sourceRow,
         clientId: clientId,
         storeName: String(row.nama_toko || '').trim(),
-        salesName: unassignedTemporaryStore ? 'Belum ditentukan' : (salesName.toLocaleLowerCase('id-ID') === 'roland' ? 'Ronald' : salesName),
-        salesId: salesId || null,
+        salesName: unassignedTemporaryStore || unassignedNoSales || unmappedSales ? 'Belum ditentukan' : (salesName.toLocaleLowerCase('id-ID') === 'roland' ? 'Ronald' : salesName),
+        salesId: unassignedTemporaryStore || unassignedNoSales || unmappedSales ? null : (salesId || null),
+        salesMappingStatus: unmappedSales ? 'unmapped' : (unassignedTemporaryStore || unassignedNoSales ? 'unassigned' : 'assigned'),
+        sourceSalesName: unmappedSales ? salesName : null,
         sku: sku,
         productName: String(row.nama_produk || '').trim(),
         category: String(row.kategori || '').trim(),
-        qtyConsigned: Number(row.qty_titip || 0),
-        qtyPaid: Number(row.qty_terbayar || 0),
-        qtyReturned: Number(row.qty_retur_rusak || 0),
-        qtyRemaining: Number(row.qty_sisa || 0),
-        remainingValue: Number(row.subtotal_sisa_idr || 0),
+        qtyConsigned: root.FADE_VALIDATOR.parseNumber(row.qty_titip) || 0,
+        qtyPaid: root.FADE_VALIDATOR.parseNumber(row.qty_terbayar) || 0,
+        qtyReturned: root.FADE_VALIDATOR.parseNumber(row.qty_retur_rusak) || 0,
+        qtyRemaining: root.FADE_VALIDATOR.parseNumber(row.qty_sisa) || 0,
+        remainingValue: remainingValue,
         storeQtyConsigned: storeSummary.qtyConsigned,
         storeQtyPaid: storeSummary.qtyPaid,
         storeQtyRemaining: storeSummary.qtyRemaining,
@@ -412,10 +431,10 @@
         storeValuePaid: storeSummary.valuePaid,
         storeValueRemaining: storeSummary.valueRemaining,
         storePaymentStatus: storeSummary.status || String(row.status_bayar || '').trim(),
-        physicalQty: row.qty_hitung_fisik == null ? null : Number(row.qty_hitung_fisik),
+        physicalQty: physicalQty,
         stockStatus: String(row.status_stok || '').trim(),
-        sourceNote: String(row.catatan || '').trim(),
-        temporaryStoreId: /^TMP[-_]/i.test(clientId),
+        sourceNote: [String(row.catatan || '').trim(), unmappedSales ? 'PIC sumber belum terdaftar: ' + salesName : ''].filter(Boolean).join(' · '),
+        temporaryStoreId: /^(?:TMP|TEMP)[-_]/i.test(clientId),
         source: 'FADE_Master_Consignment_FINAL'
       };
     }).filter(function (row) { return row && row.clientId && row.sku && row.storeName; });
@@ -435,6 +454,7 @@
       });
       Array.from(new Set(refs)).forEach(function (invoiceId) {
         if (!knownInvoices.has(invoiceId)) issues.push({
+          rewardIndex: index,
           row: index + 2,
           rewardId: reward.rewardId || '(Reward_ID kosong)',
           invoiceId: invoiceId
@@ -444,6 +464,36 @@
     return issues;
   }
 
+  function suggestRewardInvoiceReferenceRepairs(rewards, invoiceRecords, issues) {
+    var issueCountsByReward = new Map();
+    (issues || []).forEach(function (issue) {
+      issueCountsByReward.set(issue.rewardIndex, (issueCountsByReward.get(issue.rewardIndex) || 0) + 1);
+    });
+    return (issues || []).map(function (issue) {
+      var reward = (rewards || [])[issue.rewardIndex];
+      if (!reward || issueCountsByReward.get(issue.rewardIndex) !== 1) {
+        return Object.assign({}, issue, { suggestedInvoiceId: null });
+      }
+      var clientId = String(reward.clientId || '').trim();
+      var storeName = String(reward.storeName || '').trim().toLocaleLowerCase('id-ID');
+      var sourceMonth = String(reward.sourceInvoiceMonth || '').trim().slice(0, 7);
+      var sourceValue = Number(reward.sourceInvoiceValue || 0);
+      if (!clientId || !storeName || !/^\d{4}-\d{2}$/.test(sourceMonth)) {
+        return Object.assign({}, issue, { suggestedInvoiceId: null });
+      }
+      var candidates = (invoiceRecords || []).filter(function (invoice) {
+        var invoiceId = String(invoice.invoice_id || '').trim();
+        var invoiceDate = String(invoice.invoice_date || '').slice(0, 7);
+        var invoiceClientId = String(invoice.store_id || invoice.client_id || '').trim();
+        var invoiceStore = String(invoice.store_name || '').trim().toLocaleLowerCase('id-ID');
+        var invoiceValue = Number(invoice.invoice_total_idr || 0);
+        return invoiceId && invoiceClientId === clientId && invoiceStore === storeName && invoiceDate === sourceMonth &&
+          (sourceValue <= 0 || Math.abs(invoiceValue - sourceValue) <= 1);
+      });
+      return Object.assign({}, issue, { suggestedInvoiceId: candidates.length === 1 ? candidates[0].invoice_id : null });
+    });
+  }
+
   root.FADE_MASTER_IMPORTER = {
     prepareInvoiceRows: prepareInvoiceRows,
     parseSalesTargets: parseSalesTargets,
@@ -451,6 +501,7 @@
     parsePaymentLedger: parsePaymentLedger,
     parseProductSummary: parseProductSummary,
     parseConsignmentBalances: parseConsignmentBalances,
-    validateRewardInvoiceReferences: validateRewardInvoiceReferences
+    validateRewardInvoiceReferences: validateRewardInvoiceReferences,
+    suggestRewardInvoiceReferenceRepairs: suggestRewardInvoiceReferenceRepairs
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

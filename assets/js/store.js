@@ -636,7 +636,7 @@
     } catch (e) {}
   }
 
-  function prepareUploadWithSnapshot(newInvoices, entry, newRewards, newTargets, newPaymentLedger) {
+  function prepareUploadWithSnapshot(newInvoices, entry, newRewards, newTargets, newPaymentLedger, newConsignment) {
     try {
       var currentInvoices = getInvoices();
       var uploadId = entry.id || ('upl_' + Date.now());
@@ -674,6 +674,13 @@
         savePaymentLedger(newPaymentLedger, { skipBackend: true });
       }
 
+      if (Array.isArray(newConsignment)) {
+        var consignmentSnapshots = JSON.parse(localStorage.getItem(STORAGE_KEYS.SNAPSHOTS) || '{}');
+        consignmentSnapshots[uploadId + ':consignment'] = getConsignmentBalances();
+        localStorage.setItem(STORAGE_KEYS.SNAPSHOTS, JSON.stringify(consignmentSnapshots));
+        saveConsignmentBalances(newConsignment, { skipBackend: true });
+      }
+
       saveInvoices(newInvoices, { skipBackend: true });
       if (Array.isArray(newTargets)) saveTargets(newTargets, { skipBackend: true });
       return {
@@ -705,16 +712,16 @@
     });
   }
 
-  function saveUploadWithSnapshot(newInvoices, entry, newRewards, newTargets, newPaymentLedger) {
-    var prepared = prepareUploadWithSnapshot(newInvoices, entry, newRewards, newTargets, newPaymentLedger);
+  function saveUploadWithSnapshot(newInvoices, entry, newRewards, newTargets, newPaymentLedger, newConsignment) {
+    var prepared = prepareUploadWithSnapshot(newInvoices, entry, newRewards, newTargets, newPaymentLedger, newConsignment);
     if (!prepared.success) return prepared;
     var previousCount = entry.previousCount;
     finalizeUpload(entry, newInvoices, previousCount);
     return { success: true, uploadId: prepared.uploadId };
   }
 
-  async function saveUploadWithSnapshotAsync(newInvoices, entry, newRewards, newTargets, newPaymentLedger) {
-    var prepared = prepareUploadWithSnapshot(newInvoices, entry, newRewards, newTargets, newPaymentLedger);
+  async function saveUploadWithSnapshotAsync(newInvoices, entry, newRewards, newTargets, newPaymentLedger, newConsignment) {
+    var prepared = prepareUploadWithSnapshot(newInvoices, entry, newRewards, newTargets, newPaymentLedger, newConsignment);
     if (!prepared.success) return prepared;
     if (!root.FADE_AUTH || !getActiveSession()) {
       finalizeUpload(entry, newInvoices, entry.previousCount);
@@ -722,15 +729,10 @@
     }
 
     try {
-      var writes = [root.FADE_AUTH.persistInvoices(newInvoices, prepared.previousInvoiceIds)];
-      if (Array.isArray(newRewards)) writes.push(root.FADE_AUTH.persistRewards(newRewards, prepared.previousRewardIds));
-      if (Array.isArray(newTargets)) writes.push(root.FADE_AUTH.persistTargets(newTargets, prepared.previousTargetKeys));
-      if (Array.isArray(newPaymentLedger)) writes.push(root.FADE_AUTH.persistPaymentLedger(newPaymentLedger, prepared.previousPaymentIds));
-      var results = await Promise.all(writes.map(function (write) {
-        return write.then(function () { return null; }, function (error) { return error; });
-      }));
-      var writeError = results.find(function (error) { return error; });
-      if (writeError) throw writeError;
+      if (typeof root.FADE_AUTH.persistMasterDataset !== 'function') {
+        throw new Error('Versi backend belum mendukung impor master atomik. Data belum dikirim; perbarui migrasi Supabase terlebih dahulu.');
+      }
+      await root.FADE_AUTH.persistMasterDataset(newInvoices, newRewards, newTargets, newPaymentLedger, newConsignment);
       finalizeUpload(entry, newInvoices, entry.previousCount);
       try {
         await root.FADE_AUTH.persistUploadHistory(entry);
@@ -746,14 +748,6 @@
         clearSession();
         window.location.replace('./index.html?error=backend');
       }
-      var snapshots = getSnapshots();
-      delete snapshots[prepared.uploadId];
-      delete snapshots[prepared.uploadId + ':targets'];
-      delete snapshots[prepared.uploadId + ':payments'];
-      localStorage.setItem(STORAGE_KEYS.SNAPSHOTS, JSON.stringify(snapshots));
-      var rewardSnapshots = JSON.parse(localStorage.getItem(STORAGE_KEYS.REWARD_SNAPSHOTS) || '{}');
-      delete rewardSnapshots[prepared.uploadId];
-      localStorage.setItem(STORAGE_KEYS.REWARD_SNAPSHOTS, JSON.stringify(rewardSnapshots));
       var backendError = error instanceof Error ? error : new Error(String(error));
       backendError.backendSave = true;
       throw backendError;
@@ -795,6 +789,11 @@
       if (Object.prototype.hasOwnProperty.call(snapshots, paymentSnapshotKey)) {
         savePaymentLedger(snapshots[paymentSnapshotKey]);
         delete snapshots[paymentSnapshotKey];
+      }
+      var consignmentSnapshotKey = key + ':consignment';
+      if (Object.prototype.hasOwnProperty.call(snapshots, consignmentSnapshotKey)) {
+        saveConsignmentBalances(snapshots[consignmentSnapshotKey]);
+        delete snapshots[consignmentSnapshotKey];
       }
       var targetSnapshotKey = key + ':targets';
       if (Object.prototype.hasOwnProperty.call(snapshots, targetSnapshotKey)) {
