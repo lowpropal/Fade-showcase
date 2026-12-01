@@ -671,42 +671,46 @@
       entry.hasSnapshot = true;
       entry.previousUploadId = getRollbackCandidateId();
 
-      // Save previous dataset snapshot
+      // Keep one recovery snapshot when browser storage has room. The snapshot is
+      // optional for a server-backed import and must not block saving the master.
       var snapshots = getSnapshots();
       snapshots[uploadId] = currentInvoices;
-      localStorage.setItem(STORAGE_KEYS.SNAPSHOTS, JSON.stringify(snapshots));
       var currentTargets = getTargets();
       if (Array.isArray(newTargets)) {
-        var targetSnapshots = JSON.parse(localStorage.getItem(STORAGE_KEYS.SNAPSHOTS) || '{}');
-        targetSnapshots[uploadId + ':targets'] = {
+        snapshots[uploadId + ':targets'] = {
           targets: currentTargets,
           salesMonthly: getSalesMonthlyMetrics()
         };
-        localStorage.setItem(STORAGE_KEYS.SNAPSHOTS, JSON.stringify(targetSnapshots));
       }
 
+      var currentRewards = getRewards();
       if (Array.isArray(newRewards)) {
         var rewardSnapshots = JSON.parse(localStorage.getItem(STORAGE_KEYS.REWARD_SNAPSHOTS) || '{}');
-        rewardSnapshots[uploadId] = getRewards();
-        localStorage.setItem(STORAGE_KEYS.REWARD_SNAPSHOTS, JSON.stringify(rewardSnapshots));
-        saveRewards(newRewards, { skipBackend: true });
+        rewardSnapshots[uploadId] = currentRewards;
       }
 
       var previousPaymentLedger = getPaymentLedger();
       if (Array.isArray(newPaymentLedger)) {
-        var paymentSnapshots = JSON.parse(localStorage.getItem(STORAGE_KEYS.SNAPSHOTS) || '{}');
-        paymentSnapshots[uploadId + ':payments'] = previousPaymentLedger;
-        localStorage.setItem(STORAGE_KEYS.SNAPSHOTS, JSON.stringify(paymentSnapshots));
-        savePaymentLedger(newPaymentLedger, { skipBackend: true });
+        snapshots[uploadId + ':payments'] = previousPaymentLedger;
       }
 
+      var currentConsignment = getConsignmentBalances();
       if (Array.isArray(newConsignment)) {
-        var consignmentSnapshots = JSON.parse(localStorage.getItem(STORAGE_KEYS.SNAPSHOTS) || '{}');
-        consignmentSnapshots[uploadId + ':consignment'] = getConsignmentBalances();
-        localStorage.setItem(STORAGE_KEYS.SNAPSHOTS, JSON.stringify(consignmentSnapshots));
-        saveConsignmentBalances(newConsignment, { skipBackend: true });
+        snapshots[uploadId + ':consignment'] = currentConsignment;
       }
 
+      try {
+        localStorage.setItem(STORAGE_KEYS.SNAPSHOTS, JSON.stringify(snapshots));
+        if (Array.isArray(newRewards)) localStorage.setItem(STORAGE_KEYS.REWARD_SNAPSHOTS, JSON.stringify(rewardSnapshots));
+      } catch (snapshotError) {
+        entry.hasSnapshot = false;
+        try { localStorage.removeItem(STORAGE_KEYS.SNAPSHOTS); } catch (e) {}
+        try { localStorage.removeItem(STORAGE_KEYS.REWARD_SNAPSHOTS); } catch (e) {}
+      }
+
+      if (Array.isArray(newRewards)) saveRewards(newRewards, { skipBackend: true });
+      if (Array.isArray(newPaymentLedger)) savePaymentLedger(newPaymentLedger, { skipBackend: true });
+      if (Array.isArray(newConsignment)) saveConsignmentBalances(newConsignment, { skipBackend: true });
       saveInvoices(newInvoices, { skipBackend: true });
       if (Array.isArray(newTargets)) saveTargets(newTargets, { skipBackend: true });
       return {
@@ -714,7 +718,7 @@
         uploadId: uploadId,
         entry: entry,
         previousInvoiceIds: currentInvoices.map(function (invoice) { return invoice.id || invoice.invoice_id; }),
-        previousRewardIds: Array.isArray(newRewards) ? (JSON.parse(localStorage.getItem(STORAGE_KEYS.REWARD_SNAPSHOTS) || '{}')[uploadId] || []).map(function (reward) { return reward.id || reward.reward_id || reward.rewardId; }) : [],
+        previousRewardIds: Array.isArray(newRewards) ? currentRewards.map(function (reward) { return reward.id || reward.reward_id || reward.rewardId; }) : [],
         previousPaymentIds: previousPaymentLedger.map(function (payment) { return payment.id || payment.payment_id; }),
         previousTargets: currentTargets,
         previousTargetKeys: Object.keys(currentTargets)
