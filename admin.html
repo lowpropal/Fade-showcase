@@ -659,15 +659,11 @@
                   <option value="PAID">Sudah Lunas</option>
                   <option value="UNPAID">Belum Jatuh Tempo</option>
               </select>
-              <label class="invoice-filter-follow inline-flex items-center justify-center gap-2 min-h-[44px] px-3 rounded-lg bg-surface-2 border border-border-subtle text-xs text-text-secondary cursor-pointer select-none whitespace-nowrap">
-                <input id="invoiceDateScopeCheckbox" type="checkbox" checked class="accent-[#F28C45] w-4 h-4 rounded">
-                <span class="truncate">Ikuti tanggal dashboard</span>
-              </label>
               <label class="invoice-filter-date invoice-filter-date-start flex flex-col gap-1 min-w-[140px] text-[10px] text-text-muted">Dari tanggal
-                <input id="invoiceStartDate" type="date" class="w-full min-w-0 min-h-[44px] px-2 rounded-lg bg-surface-2 border border-border-subtle text-xs text-text-primary disabled:opacity-50" disabled>
+                <input id="invoiceStartDate" type="date" class="w-full min-w-0 min-h-[44px] px-2 rounded-lg bg-surface-2 border border-border-subtle text-xs text-text-primary">
               </label>
               <label class="invoice-filter-date invoice-filter-date-end flex flex-col gap-1 min-w-[140px] text-[10px] text-text-muted">Sampai tanggal
-                <input id="invoiceEndDate" type="date" class="w-full min-w-0 min-h-[44px] px-2 rounded-lg bg-surface-2 border border-border-subtle text-xs text-text-primary disabled:opacity-50" disabled>
+                <input id="invoiceEndDate" type="date" class="w-full min-w-0 min-h-[44px] px-2 rounded-lg bg-surface-2 border border-border-subtle text-xs text-text-primary">
               </label>
             </div>
           </div>
@@ -1805,10 +1801,9 @@
         var pContext = FADE_ENGINE.resolvePeriod(currentPeriod, currentMode, '2026-11-22', customStartDate, customEndDate);
         var searchEl = document.getElementById('invoiceSearchInput');
         var statusEl = document.getElementById('invoiceStatusFilter');
-        var useDateEl = document.getElementById('invoiceDateScopeCheckbox');
         var search = searchEl ? searchEl.value.toLowerCase().trim() : '';
         var statusFilter = statusEl ? statusEl.value : 'all';
-        var dateRange = getInvoiceDateRange(pContext, useDateEl && useDateEl.checked);
+        var dateRange = getInvoiceDateRange(pContext);
 
         return all.filter(function (inv) {
           var sName = FADE_ENGINE.getCurrentSalesName(inv);
@@ -1835,16 +1830,9 @@
         });
       }
 
-      function getInvoiceDateRange(period, followDashboard) {
+      function getInvoiceDateRange(period) {
         var startInput = document.getElementById('invoiceStartDate');
         var endInput = document.getElementById('invoiceEndDate');
-        if (followDashboard) {
-          invoiceRangeStart = period.dari;
-          invoiceRangeEnd = period.sampai;
-          if (startInput) startInput.value = invoiceRangeStart;
-          if (endInput) endInput.value = invoiceRangeEnd;
-          return { start: period.dari, end: period.sampai };
-        }
         var start = startInput && startInput.value || invoiceRangeStart || period.dari;
         var end = endInput && endInput.value || invoiceRangeEnd || period.sampai;
         invoiceRangeStart = start <= end ? start : end;
@@ -3783,12 +3771,6 @@
         invoicePage = 1;
         renderInvoicesTable();
       });
-      document.getElementById('invoiceDateScopeCheckbox').addEventListener('change', function () {
-        var dateInputsDisabled = this.checked;
-        document.getElementById('invoiceStartDate').disabled = dateInputsDisabled;
-        document.getElementById('invoiceEndDate').disabled = dateInputsDisabled;
-        invoicePage = 1; renderInvoicesTable();
-      });
       ['invoiceStartDate', 'invoiceEndDate'].forEach(function (id) {
         document.getElementById(id).addEventListener('change', function () {
           invoiceRangeStart = document.getElementById('invoiceStartDate').value;
@@ -3802,9 +3784,11 @@
         document.getElementById('invoiceSalesFilter').value = 'all';
         invoiceSalesFilter = 'all';
         document.getElementById('invoiceStatusFilter').value = 'all';
-        document.getElementById('invoiceDateScopeCheckbox').checked = true;
-        document.getElementById('invoiceStartDate').disabled = true;
-        document.getElementById('invoiceEndDate').disabled = true;
+        var period = FADE_ENGINE.resolvePeriod(currentPeriod, currentMode, '2026-11-22', customStartDate, customEndDate);
+        document.getElementById('invoiceStartDate').value = period.dari;
+        document.getElementById('invoiceEndDate').value = period.sampai;
+        invoiceRangeStart = period.dari;
+        invoiceRangeEnd = period.sampai;
         invoicePage = 1;
         renderInvoicesTable();
       });
@@ -4023,7 +4007,7 @@
         document.getElementById('adminInvoiceDetailBackLabel').textContent = detailReturnHash === '#store-search' ? 'Kembali ke Pencarian Toko' : 'Kembali ke Invoice & Pembayaran';
       }
 
-      function openDrawer(kpiType, focusBack, paymentGroup) {
+      function openDrawer(kpiType, focusBack, paymentGroup, outstandingFilter) {
         if (drawer.classList.contains('hidden')) drawerOpener = document.activeElement;
         kpiDrawerReturnState = null;
         activePaymentGroup = kpiType === 'pembayaran' && ['own', 'handover', 'unknown'].indexOf(paymentGroup) !== -1 ? paymentGroup : 'all';
@@ -4058,12 +4042,17 @@
 
         if (kpiType === 'outstanding') {
           var portfolioAsOf = '2026-11-22';
-          drawerTitle.textContent = 'Rincian Invoice Outstanding';
+          var activeOutstandingFilter = ['overdue', 'upcoming'].indexOf(outstandingFilter) !== -1 ? outstandingFilter : 'all';
+          var outstandingTitles = { all: 'Rincian Invoice Outstanding', overdue: 'Piutang Jatuh Tempo · Siap Ditagih', upcoming: 'Piutang Tempo Berjalan' };
+          drawerTitle.textContent = outstandingTitles[activeOutstandingFilter];
           drawerSubtitle.textContent = 'Saldo PIC sekarang · posisi per ' + portfolioAsOf;
           var outstandingList = invoices.filter(function (i) {
             var invDate = i.invoice_date || i.date || '';
             var state = FADE_ENGINE.evaluateInvoiceState(i, portfolioAsOf);
-            return invDate <= portfolioAsOf && state.sisa > 0;
+            if (invDate > portfolioAsOf || state.sisa <= 0) return false;
+            if (activeOutstandingFilter === 'overdue') return state.bisaDitagihkan;
+            if (activeOutstandingFilter === 'upcoming') return !state.bisaDitagihkan;
+            return true;
           });
           if (outstandingList.length === 0) {
             drawerContent.innerHTML = '<p class="text-text-muted">Tidak ada invoice outstanding dalam cakupan ini.</p>';
@@ -4406,22 +4395,14 @@
       if (elBisaDitagih) {
         elBisaDitagih.addEventListener('click', function (e) {
           e.stopPropagation();
-          window.location.hash = '#invoices';
-          var sel = document.getElementById('invoiceStatusFilter');
-          if (sel) sel.value = 'OVERDUE';
-          invoicePage = 1;
-          renderInvoicesTable();
+          openDrawer('outstanding', true, undefined, 'overdue');
         });
       }
       var elTempo = document.getElementById('kpiBelumJatuhTempoSub');
       if (elTempo) {
         elTempo.addEventListener('click', function (e) {
           e.stopPropagation();
-          window.location.hash = '#invoices';
-          var sel = document.getElementById('invoiceStatusFilter');
-          if (sel) sel.value = 'UNPAID';
-          invoicePage = 1;
-          renderInvoicesTable();
+          openDrawer('outstanding', true, undefined, 'upcoming');
         });
       }
       var elOutVal = document.getElementById('kpiOutstandingTotalFilter');
