@@ -261,12 +261,17 @@ tbody.divide-y > :not([hidden]) ~ :not([hidden]) {
 .dark #dateFilterPopover input[type="date"] { color-scheme: dark; }
 html:not(.dark) #dateFilterPopover input[type="date"] { color-scheme: light; }
 
-/* Desktop-only feedback for table rows and dashboard navigation. */
-@media (min-width: 80rem) and (hover: hover) and (pointer: fine) {
+/* Orange hover feedback is reserved for precise desktop pointers. */
+@media (hover: hover) and (pointer: fine) {
   body :is(.shell-main-content, #storeDetailDrawer, #storeSearchDrawer) table tbody tr:not(.no-table-hover):hover > td {
     background-color: color-mix(in srgb, var(--bg-surface-2) 94%, var(--color-accent));
     box-shadow: var(--shadow-interactive-table-row);
     transition: background-color 160ms ease, box-shadow 160ms ease;
+  }
+
+  #kpiDrawer #drawerContent > [role="button"]:hover {
+    background-color: color-mix(in srgb, var(--bg-surface-2) 88%, var(--color-accent));
+    border-color: color-mix(in srgb, var(--color-accent) 58%, var(--border-subtle));
   }
 
   .kpi-card {
