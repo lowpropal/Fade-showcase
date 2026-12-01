@@ -273,6 +273,7 @@
               <span class="text-[10px] sm:text-xs text-text-muted">Nilai Invoice</span>
               <span id="kpiRevenueVal" class="text-xs sm:text-sm font-semibold text-text-primary tabular-nums whitespace-nowrap">Rp --</span>
             </div>
+            <p id="kpiOrderEmptyNote" class="hidden mt-2 text-[11px] leading-snug text-text-secondary" aria-live="polite"></p>
           </div>
 
           <!-- Card 4: Pembayaran Diterima (Paired with Outstanding) -->
@@ -285,7 +286,7 @@
               <span id="kpiPembayaranVal" class="text-[15px] sm:text-2xl lg:text-3xl font-bold text-text-primary tabular-nums tracking-tight whitespace-nowrap">Rp --</span>
             </div>
             <div class="mt-3 flex items-center gap-1.5 min-w-0">
-              <span class="min-w-0 text-[11px] sm:text-xs leading-snug text-text-secondary font-medium whitespace-normal break-words"><span class="block text-text-muted">Total terbayar per invoice yang terakhir dibayar pada periode ini; bukan kas masuk pasti per bulan karena tanggal dan nilai tiap cicilan belum tersedia.</span><span id="kpiPembayaranSub" class="block mt-1">Penjualan periode: 0 item terjual</span><span class="mt-1 block text-[10px] sm:text-[11px] text-text-muted font-normal"><span id="kpiPembayaranSendiri" class="block">Ditagih sendiri Rp 0</span><span id="kpiPembayaranLimpahan" class="block">Hasil limpahan Rp 0</span><span class="block mt-1">Kategori mengikuti PIC penagih pada invoice, bukan rincian tiap cicilan.</span></span></span>
+              <span class="min-w-0 text-[11px] sm:text-xs leading-snug text-text-secondary font-medium whitespace-normal break-words"><span class="block text-text-muted">Total terbayar per invoice yang terakhir dibayar pada periode ini; bukan kas masuk pasti per bulan karena tanggal dan nilai tiap cicilan belum tersedia.</span><span id="kpiPembayaranSub" class="block mt-1">Dari 0 item terjual pada periode ini</span><span class="mt-1 block text-[10px] sm:text-[11px] text-text-muted font-normal"><span id="kpiPembayaranSendiri" class="block">Ditagih sendiri Rp 0</span><span id="kpiPembayaranLimpahan" class="block">Hasil limpahan Rp 0</span><span class="block mt-1">Kategori mengikuti PIC penagih pada invoice, bukan rincian tiap cicilan.</span></span></span>
             </div>
           </div>
 
@@ -1516,8 +1517,22 @@
 
         document.getElementById('kpiQtyVal').textContent = summary.totalQty.toLocaleString('id-ID') + ' pcs';
         document.getElementById('kpiRevenueVal').textContent = 'Rp ' + summary.revenue.toLocaleString('id-ID');
+        var orderEmptyNote = document.getElementById('kpiOrderEmptyNote');
+        var orderPeriod = FADE_ENGINE.resolvePeriod(currentPeriod, currentMode, '2026-11-22', customStartDate, customEndDate);
+        var scopedOrders = FADE_ENGINE.filterByAttribution(invoices, 'order', 'sales', session.salesName, session.salesName);
+        var hasOrdersInPeriod = scopedOrders.some(function (invoice) {
+          var date = invoice.invoice_date || invoice.date || invoice.tanggal || invoice.d;
+          return date >= orderPeriod.dari && date <= orderPeriod.sampai;
+        });
+        var previousOrderDates = scopedOrders.map(function (invoice) { return invoice.invoice_date || invoice.date || invoice.tanggal || invoice.d; })
+          .filter(function (date) { return date && date < orderPeriod.dari; }).sort();
+        orderEmptyNote.classList.toggle('hidden', hasOrdersInPeriod);
+        if (!hasOrdersInPeriod) {
+          var lastOrderDate = previousOrderDates[previousOrderDates.length - 1];
+          orderEmptyNote.textContent = 'Tidak ada invoice order pada periode ini.' + (lastOrderDate ? ' Order terakhir: ' + new Date(lastOrderDate + 'T00:00:00').toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' }) + '. Ubah periode untuk melihat riwayat.' : '');
+        }
         document.getElementById('kpiPembayaranVal').textContent = 'Rp ' + summary.pembayaranMasuk.toLocaleString('id-ID');
-        document.getElementById('kpiPembayaranSub').textContent = 'Penjualan periode: ' + summary.qtyItemTerjual.toLocaleString('id-ID') + ' item terjual';
+        document.getElementById('kpiPembayaranSub').textContent = 'Dari ' + summary.qtyItemTerjual.toLocaleString('id-ID') + ' item terjual pada periode ini';
         document.getElementById('kpiPembayaranSendiri').textContent = 'Ditagih sendiri Rp ' + summary.pembayaranOrderSendiri.toLocaleString('id-ID');
         document.getElementById('kpiPembayaranLimpahan').textContent = 'Hasil limpahan Rp ' + summary.pembayaranLimpahan.toLocaleString('id-ID');
         document.getElementById('kpiOutstandingVal').textContent = 'Rp ' + summary.totalOutstanding.toLocaleString('id-ID');
@@ -1900,7 +1915,7 @@
         tbody.innerHTML = '';
         if (mList) mList.innerHTML = '';
 
-        document.getElementById('dashInvSub').textContent = 'Menampilkan ' + Math.min(6, rows.length) + ' dari ' + rows.length + ' invoice milik ' + session.salesName + ' · Klik baris untuk Detail Invoice';
+        document.getElementById('dashInvSub').textContent = 'Menampilkan ' + Math.min(6, rows.length) + ' dari ' + rows.length + ' invoice PIC saat ini: ' + session.salesName + ' · Klik baris untuk Detail Invoice';
 
         if (rows.length === 0) {
           tbody.innerHTML = '<tr><td colspan="7" class="py-6 text-center text-text-muted">Tidak ada invoice pada periode atau filter ini.</td></tr>';
