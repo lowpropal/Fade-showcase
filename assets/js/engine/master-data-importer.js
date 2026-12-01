@@ -47,8 +47,8 @@
     var rows = rawRows.map(function (row) { return Array.isArray(row) ? row.slice() : []; });
     var header = findHeader(rows, ['invoice_id']);
     if (!header) return rows;
-    if (header.indexes.sales_kpi_order == null || header.indexes.sales_saat_ini == null) {
-      throw new Error('Invoice_Collection wajib memuat kolom Sales_KPI_Order dan Sales_Saat_Ini (PIC saat ini) secara terpisah.');
+    if (header.indexes.sales_kpi_order == null || header.indexes.sales_kpi_pembayaran == null || header.indexes.sales_saat_ini == null) {
+      throw new Error('Invoice_Collection wajib memuat kolom Sales_KPI_Order, Sales_KPI_Pembayaran, dan Sales_Saat_Ini (PIC saat ini) secara terpisah.');
     }
     var salesMap = buildSalesMap(salesList);
     var salesNameIndex = header.indexes.sales_saat_ini;

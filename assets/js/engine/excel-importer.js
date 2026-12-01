@@ -47,7 +47,7 @@
     },
     {
       key: 'sales_kpi_pembayaran',
-      mandatory: false,
+      mandatory: true,
       aliases: ['sales_kpi_pembayaran', 'kpi_sales_pembayaran']
     },
     {
@@ -269,6 +269,7 @@
     var mapping = detection.columnMapping;
     var missingAttributionColumns = [
       ['sales_kpi_order', 'Sales_KPI_Order'],
+      ['sales_kpi_pembayaran', 'Sales_KPI_Pembayaran'],
       ['sales_saat_ini', 'Sales_Saat_Ini (PIC saat ini)']
     ].filter(function (entry) { return mapping[entry[0]] == null; });
     if (missingAttributionColumns.length) {
