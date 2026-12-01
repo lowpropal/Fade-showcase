@@ -1878,7 +1878,7 @@
           var sourcePaymentStatus = String(group.source.storePaymentStatus || '').trim();
           group.status = /^(lunas|bayar sebagian|belum dibayar)$/i.test(sourcePaymentStatus)
             ? sourcePaymentStatus
-            : root.FADE_MASTER_IMPORTER.consignmentPaymentStatus(group.qtyConsigned, group.qtyPaid, group.qtyRemaining);
+            : window.FADE_MASTER_IMPORTER.consignmentPaymentStatus(group.qtyConsigned, group.qtyPaid, group.qtyRemaining);
           var statusKey = String(group.status).toLocaleLowerCase('id-ID').replace(/[^a-z]/g, '');
           if (/sebagian|partial/.test(statusKey)) group.paymentStatus = 'partial';
           else if (/belumdibayar|belumbayar|belumlunas|unpaid/.test(statusKey)) group.paymentStatus = 'unpaid';
