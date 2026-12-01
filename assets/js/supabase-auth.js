@@ -354,10 +354,26 @@
     });
   }
 
-  function persistMasterDataset(invoices, rewards, targets, payments, consignment) {
+  function persistMasterDataset(invoices, rewards, targets, payments, consignment, salesRoster) {
     var session = root.FADE_STORE.getActiveSession();
     if (!session || session.role !== 'admin') return Promise.reject(new Error('Impor master hanya dapat dilakukan oleh Admin.'));
     return enqueueWrite(async function () {
+      var salesRecords = (Array.isArray(salesRoster) ? salesRoster : []).filter(function (sales) {
+        return sales && sales.id && sales.name;
+      }).map(function (sales) {
+        return {
+          id: sales.id,
+          name: sales.name,
+          username: sales.username || ('sales_' + String(sales.name).trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')),
+          is_active: sales.active !== false,
+          target_monthly: Number(sales.targetMonthly || 0),
+          data: sales.data || {}
+        };
+      });
+      if (salesRecords.length) {
+        var salesUpsert = await client.from('fade_sales').upsert(salesRecords, { onConflict: 'id' });
+        if (salesUpsert.error) throw salesUpsert.error;
+      }
       var payload = {
         invoices: (invoices || []).map(serializeInvoice),
         rewards: Array.isArray(rewards) ? rewards.filter(function (reward) {

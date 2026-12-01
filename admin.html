@@ -2995,17 +2995,18 @@
 
         try {
           var workbookRows = await FADE_XLSX_READER.parseXlsxWorkbook(file);
+          var salesRoster = FADE_MASTER_IMPORTER.buildSalesRoster(workbookRows, FADE_STORE.getSalesList());
           var rawRows = workbookRows.Invoice_Collection || workbookRows.Sheet1 || workbookRows[Object.keys(workbookRows)[0]];
-          rawRows = FADE_MASTER_IMPORTER.prepareInvoiceRows(rawRows, FADE_STORE.getSalesList());
+          rawRows = FADE_MASTER_IMPORTER.prepareInvoiceRows(rawRows, salesRoster);
           var newTargets = Array.isArray(workbookRows.Sales_Monthly)
-            ? FADE_MASTER_IMPORTER.parseSalesTargets(workbookRows.Sales_Monthly, FADE_STORE.getSalesList())
+            ? FADE_MASTER_IMPORTER.parseSalesTargets(workbookRows.Sales_Monthly, salesRoster)
             : null;
           var newConsignment = null;
           var unassignedConsignmentRows = [];
           if (Array.isArray(workbookRows.Consignment_Saldo)) {
             newConsignment = FADE_MASTER_IMPORTER.parseConsignmentBalances(
               workbookRows.Consignment_Saldo,
-              FADE_STORE.getSalesList(),
+              salesRoster,
               workbookRows.Ringkasan_Toko,
               { allowUnmappedSales: true }
             );
@@ -3037,7 +3038,7 @@
               throw new Error('Payment_Ledger_Allocation tidak dapat diimpor tanpa sheet Payment_Ledger.');
             }
             var newPaymentLedger = Array.isArray(paymentLedgerRows)
-              ? FADE_MASTER_IMPORTER.parsePaymentLedger(paymentLedgerRows, allocationRows, rawRows, invoiceDetails, FADE_STORE.getSalesList())
+              ? FADE_MASTER_IMPORTER.parsePaymentLedger(paymentLedgerRows, allocationRows, rawRows, invoiceDetails, salesRoster)
               : null;
             var rewardRows = workbookRows.Client_Reward_Tracking;
             var newRewards = null;
@@ -3174,7 +3175,7 @@
               status: 'Success',
               hasSnapshot: true,
               notes: 'Header Baris ' + (result.headerRowIndex + 1) + (newRewards ? ' · ' + newRewards.length + ' data reward' : '') + (newTargets ? ' · ' + newTargets.length + ' target sales' : '') + (newConsignment ? ' · ' + newConsignment.length + ' saldo consignment' : '') + (unassignedConsignmentRows.length ? ' · PIC_CONSIGNMENT_BELUM_DITENTUKAN: ' + unassignedConsignmentRows.length + ' baris (' + unassignedConsignmentSales.join(', ') + ')' : '') + (rewardReferenceRepairs.length ? ' · REWARD_DIPERBAIKI: ' + rewardReferenceRepairs.map(function (issue) { return 'baris ' + issue.row + ' (' + issue.rewardId + ') ' + issue.invoiceId + ' → ' + issue.suggestedInvoiceId; }).join('; ') : '') + (rewardReferenceIssues.length ? ' · REWARD_DILEWATI: ' + rewardReferenceIssues.map(function (issue) { return 'baris ' + issue.row + ' (' + issue.rewardId + ') invoice ' + issue.invoiceId; }).join('; ') : '')
-            }, newRewards, newTargets, newPaymentLedger, newConsignment);
+            }, newRewards, newTargets, newPaymentLedger, newConsignment, salesRoster);
             if (!uploadResult.success) throw new Error(uploadResult.reason || 'Penyimpanan dataset gagal.');
 
             var hasRewardReferenceNotes = rewardReferenceRepairs.length > 0 || rewardReferenceIssues.length > 0 || unassignedConsignmentRows.length > 0;

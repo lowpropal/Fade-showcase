@@ -746,7 +746,7 @@
     return { success: true, uploadId: prepared.uploadId };
   }
 
-  async function saveUploadWithSnapshotAsync(newInvoices, entry, newRewards, newTargets, newPaymentLedger, newConsignment) {
+  async function saveUploadWithSnapshotAsync(newInvoices, entry, newRewards, newTargets, newPaymentLedger, newConsignment, salesRoster) {
     var previousSnapshots = localStorage.getItem(STORAGE_KEYS.SNAPSHOTS);
     var previousRewardSnapshots = localStorage.getItem(STORAGE_KEYS.REWARD_SNAPSHOTS);
     // Only the newest successful upload can be restored. Release older snapshots
@@ -773,7 +773,8 @@
       if (typeof root.FADE_AUTH.persistMasterDataset !== 'function') {
         throw new Error('Versi backend belum mendukung impor master atomik. Data belum dikirim; perbarui migrasi Supabase terlebih dahulu.');
       }
-      await root.FADE_AUTH.persistMasterDataset(newInvoices, newRewards, newTargets, newPaymentLedger, newConsignment);
+      await root.FADE_AUTH.persistMasterDataset(newInvoices, newRewards, newTargets, newPaymentLedger, newConsignment, salesRoster);
+      hydrateFromBackend(await root.FADE_AUTH.loadDataset());
       finalizeUpload(entry, newInvoices, entry.previousCount);
       try {
         await root.FADE_AUTH.persistUploadHistory(entry);
