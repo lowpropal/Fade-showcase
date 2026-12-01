@@ -2383,7 +2383,7 @@
 
         document.getElementById('detFieldInvId').textContent = invoiceId;
         var picHandover = getInvoicePicHandover(inv);
-        document.getElementById('detFieldSalesPic').innerHTML = '<span class="flex flex-col gap-1"><span>Historis: ' + esc(picHandover.historical) + '</span><span>Pemilik order: ' + esc(picHandover.order) + '</span><span>Sales KPI pembayaran pada snapshot invoice: ' + esc(picHandover.payment) + '</span><span>PIC sekarang: ' + esc(picHandover.current) + '</span><span class="text-[11px] text-text-muted">Snapshot master tidak merinci cicilan. Jika tersedia, Payment_Ledger menjadi sumber penagih per transaksi.</span><span class="text-[11px] text-text-muted">Tanggal efektif handover belum tersedia pada master.</span></span>';
+        document.getElementById('detFieldSalesPic').innerHTML = '<span class="flex flex-col gap-1"><span>Historis: ' + esc(picHandover.historical) + '</span><span>Pemilik order: ' + esc(picHandover.order) + '</span><span>Sales KPI pembayaran pada snapshot invoice: ' + esc(picHandover.payment) + '</span><span>PIC sekarang: ' + esc(picHandover.current) + '</span></span>';
         document.getElementById('detFieldDate').textContent = formatShortIdDate(inv.date || inv.invoice_date);
         document.getElementById('detFieldPaymentDate').textContent = formatPaymentDate(inv.lastPaymentDate || inv.last_payment_date);
         document.getElementById('detFieldDueDate').innerHTML = formatShortIdDate(inv.dueDate || inv.due_date) + (st.hariTerlambat > 0 ? ' <span class="ml-1 px-1.5 py-0.5 rounded bg-status-danger/15 text-status-danger text-[10px] font-bold">Telat ' + st.hariTerlambat + ' hari</span>' : '');
