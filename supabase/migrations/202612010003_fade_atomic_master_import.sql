@@ -78,18 +78,18 @@ begin
     data = case when excluded.data = '{}'::jsonb then existing_store.data else excluded.data end;
 
   if payments_payload is not null then
-    delete from public.fade_payment_ledger;
+    delete from public.fade_payment_ledger where true;
   end if;
   if rewards_payload is not null then
-    delete from public.fade_rewards;
+    delete from public.fade_rewards where true;
   end if;
   if targets_payload is not null then
-    delete from public.fade_targets;
+    delete from public.fade_targets where true;
   end if;
   if consignment_payload is not null then
-    delete from public.fade_consignment_balances;
+    delete from public.fade_consignment_balances where true;
   end if;
-  delete from public.fade_invoices;
+  delete from public.fade_invoices where true;
 
   insert into public.fade_invoices (
     id, sales_id, store_id, store_name, invoice_date, invoice_total, paid_total, outstanding, data

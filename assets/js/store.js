@@ -481,15 +481,41 @@
         clientCount: data.clientCount != null ? Number(data.clientCount) : Number(source[12] || 0)
       });
     });
-    localStorage.setItem(STORAGE_KEYS.INVOICES, JSON.stringify(dataset.invoices || []));
-    localStorage.setItem(STORAGE_KEYS.REWARDS, JSON.stringify(dataset.rewards || []));
-    localStorage.setItem(STORAGE_KEYS.PAYMENT_LEDGER, JSON.stringify(dataset.paymentLedger || []));
-    localStorage.setItem(STORAGE_KEYS.TARGETS, JSON.stringify(targets));
-    localStorage.setItem(STORAGE_KEYS.SALES_MONTHLY, JSON.stringify(salesMonthly));
-    localStorage.setItem(STORAGE_KEYS.SALES, JSON.stringify(dataset.sales || []));
-    localStorage.setItem(STORAGE_KEYS.STORES, JSON.stringify(dataset.stores || []));
-    localStorage.setItem(STORAGE_KEYS.CONSIGNMENT, JSON.stringify(dataset.consignment || []));
-    localStorage.setItem(STORAGE_KEYS.INITIALIZED, 'true');
+    function writeDatasetCache() {
+      localStorage.setItem(STORAGE_KEYS.INVOICES, JSON.stringify(dataset.invoices || []));
+      localStorage.setItem(STORAGE_KEYS.REWARDS, JSON.stringify(dataset.rewards || []));
+      localStorage.setItem(STORAGE_KEYS.PAYMENT_LEDGER, JSON.stringify(dataset.paymentLedger || []));
+      localStorage.setItem(STORAGE_KEYS.TARGETS, JSON.stringify(targets));
+      localStorage.setItem(STORAGE_KEYS.SALES_MONTHLY, JSON.stringify(salesMonthly));
+      localStorage.setItem(STORAGE_KEYS.SALES, JSON.stringify(dataset.sales || []));
+      localStorage.setItem(STORAGE_KEYS.STORES, JSON.stringify(dataset.stores || []));
+      localStorage.setItem(STORAGE_KEYS.CONSIGNMENT, JSON.stringify(dataset.consignment || []));
+      localStorage.setItem(STORAGE_KEYS.INITIALIZED, 'true');
+    }
+
+    try {
+      writeDatasetCache();
+    } catch (error) {
+      var quotaExceeded = error && (
+        error.name === 'QuotaExceededError' ||
+        error.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
+        error.code === 22 ||
+        error.code === 1014
+      );
+      if (!quotaExceeded) throw error;
+
+      // The previous full-data snapshot can compete with the fresh server cache
+      // for localStorage space. Supabase remains the source of truth, so release
+      // that recoverable copy only when a quota error prevents hydration.
+      localStorage.removeItem(STORAGE_KEYS.SNAPSHOTS);
+      localStorage.removeItem(STORAGE_KEYS.REWARD_SNAPSHOTS);
+      try {
+        var uploadHistory = getUploadHistory();
+        uploadHistory.forEach(function (entry) { entry.hasSnapshot = false; });
+        localStorage.setItem(STORAGE_KEYS.UPLOAD_LOG, JSON.stringify(uploadHistory));
+      } catch (historyError) {}
+      writeDatasetCache();
+    }
   }
 
   function clearSession() {
