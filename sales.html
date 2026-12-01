@@ -31,7 +31,7 @@
       }
     };
   </script>
-  <link rel="stylesheet" href="./assets/css/tokens.css?v=20261128c">
+  <link rel="stylesheet" href="./assets/css/tokens.css?v=20261201a">
   <style>
     #storeSearchDrawerBackdrop { -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
     #storeSearchDetail table { font-size: 0.75rem; line-height: 1.4; }
@@ -286,7 +286,7 @@
               <span id="kpiPembayaranVal" class="text-[15px] sm:text-2xl lg:text-3xl font-bold text-text-primary tabular-nums tracking-tight whitespace-nowrap">Rp --</span>
             </div>
             <div class="mt-3 flex items-center gap-1.5 min-w-0">
-              <span class="min-w-0 text-[11px] sm:text-xs leading-snug text-text-secondary font-medium whitespace-normal break-words"><span id="kpiPembayaranHint" class="block text-text-muted">Belum tersedia. Unggah ledger transaksi pembayaran untuk melihat kas masuk per periode.</span><span id="kpiPembayaranSub" class="block mt-1">QTY terjual berdasarkan invoice: 0 pcs</span></span>
+              <span class="min-w-0 text-[11px] sm:text-xs leading-snug text-text-secondary font-medium whitespace-normal break-words"><span id="kpiPembayaranHint" class="block text-text-muted">Total terbayar invoice dengan tanggal bayar terakhir pada periode terpilih.</span><span id="kpiPembayaranSub" class="block mt-1">Dari 0 pcs terjual berdasarkan invoice.</span></span>
             </div>
           </div>
 
@@ -322,7 +322,7 @@
               <span id="kpiInvoicesVal" class="text-xl sm:text-2xl lg:text-3xl font-bold text-text-primary tabular-nums tracking-tight">-- Invoice</span>
             </div>
             <div class="mt-3 flex items-center gap-1.5">
-              <span id="kpiInvoicesSub" class="text-xs leading-snug text-text-secondary tabular-nums whitespace-normal break-words">-- Toko Unik Terlayani</span>
+              <span id="kpiInvoicesSub" class="text-xs leading-snug text-text-secondary tabular-nums whitespace-normal break-words">Portofolio PIC sekarang dan rincian order sendiri / limpahan</span>
             </div>
           </div>
         </div>
@@ -1231,9 +1231,9 @@
   <!-- ==================================================================== -->
   <script src="./assets/js/engine/validator.js?v=20261122d"></script>
   <script src="./assets/js/engine/master-data-importer.js?v=20261127a"></script>
-  <script src="./assets/js/engine/business-engine.js?v=20261122d"></script>
+  <script src="./assets/js/engine/business-engine.js?v=20261201a"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="./assets/js/store.js?v=20261126a"></script>
+  <script src="./assets/js/store.js?v=20261201a"></script>
   <script src="./assets/js/supabase-auth.js?v=20261126b"></script>
   <script src="./assets/js/components/store-drawer.js?v=20261126b"></script>
   <script src="./assets/js/components/trend-chart.js?v=20261127b"></script>
@@ -1533,8 +1533,12 @@
           orderEmptyNote.textContent = 'Tidak ada invoice order pada periode ini.' + (lastOrderDate ? ' Order terakhir: ' + new Date(lastOrderDate + 'T00:00:00').toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' }) + '. Ubah periode untuk melihat riwayat.' : '');
         }
         document.getElementById('kpiPembayaranVal').textContent = summary.paymentDataAvailable ? 'Rp ' + summary.pembayaranMasuk.toLocaleString('id-ID') : 'Belum tersedia';
-        document.getElementById('kpiPembayaranHint').textContent = summary.paymentDataAvailable ? 'Total nominal transaksi ledger yang tanggalnya berada dalam periode terpilih.' : 'Belum tersedia. Unggah ledger transaksi pembayaran untuk melihat kas masuk per periode.';
-        document.getElementById('kpiPembayaranSub').textContent = 'QTY terjual berdasarkan invoice: ' + summary.qtyItemTerjual.toLocaleString('id-ID') + ' pcs · bukan QTY dibayar';
+        document.getElementById('kpiPembayaranHint').textContent = summary.paymentBasis === 'ledger'
+          ? 'Kas dijumlahkan dari transaksi ledger berdasarkan tanggal dan Sales penagih.'
+          : (summary.paymentBasis === 'invoice_snapshot'
+            ? 'Total terbayar invoice dengan tanggal bayar terakhir pada periode terpilih. Bukan rincian cicilan.'
+            : 'Data pembayaran belum tersedia di sumber master.');
+        document.getElementById('kpiPembayaranSub').textContent = 'Dari ' + summary.qtyItemTerjual.toLocaleString('id-ID') + ' pcs terjual berdasarkan invoice.';
         document.getElementById('kpiOutstandingVal').textContent = 'Rp ' + summary.totalOutstanding.toLocaleString('id-ID');
         var elBisaVal = document.getElementById('kpiBisaDitagihVal');
         if (elBisaVal) {
@@ -1548,8 +1552,8 @@
         } else {
           document.getElementById('kpiBelumJatuhTempoSub').textContent = 'Tempo: Rp ' + summary.belumJatuhTempo.toLocaleString('id-ID');
         }
-        document.getElementById('kpiInvoicesVal').textContent = summary.totalDataTerinput.toLocaleString('id-ID') + ' Invoice';
-        document.getElementById('kpiInvoicesSub').textContent = summary.tokoUnikCount + ' toko dari invoice periode terpilih';
+        document.getElementById('kpiInvoicesVal').textContent = summary.currentPicInvoicePortfolioCount.toLocaleString('id-ID') + ' Invoice';
+        document.getElementById('kpiInvoicesSub').textContent = 'PIC sekarang per ' + formatShortIdDate(summary.portfolioAsOf) + ': ' + summary.currentPicPortfolioQty.toLocaleString('id-ID') + ' pcs · sendiri ' + summary.currentPicPortfolioOwnOrderCount.toLocaleString('id-ID') + ' invoice/' + summary.currentPicPortfolioOwnOrderQty.toLocaleString('id-ID') + ' pcs · dari PIC lain ' + summary.currentPicPortfolioOtherOrderCount.toLocaleString('id-ID') + ' invoice/' + summary.currentPicPortfolioOtherOrderQty.toLocaleString('id-ID') + ' pcs';
 
         if (window.FADE_TREND_CHART) {
           window.FADE_TREND_CHART.setData(invoices, session.salesName);
@@ -2025,7 +2029,7 @@
         });
         var pContext = summary.period;
         var metricAsOf = kpiType === 'outstanding' ? summary.portfolioAsOf : pContext.asOf;
-        var drillAttribution = kpiType === 'outstanding' ? 'current' : 'order';
+        var drillAttribution = kpiType === 'outstanding' || kpiType === 'invoices' ? 'current' : 'order';
         var scopedAll = FADE_ENGINE.filterByAttribution(invoices, drillAttribution, 'sales', session.salesName, session.salesName);
         var storeDirectoryBtn = document.getElementById('drillStoreDirectoryBtn');
         if (storeDirectoryBtn) storeDirectoryBtn.classList.toggle('hidden', kpiType !== 'invoices');
@@ -2042,11 +2046,17 @@
             var invoice = invoices.find(function (item) { return String(item.id || item.invoice_id) === String(payment.invoiceId); }) || {};
             return Object.assign({}, invoice, {
               id: payment.invoiceId,
-              paymentId: payment.id,
+              paymentId: payment.id || '',
               paymentDate: payment.date,
               paymentAmount: payment.amount,
-              collectorName: payment.salesName
+              collectorName: payment.salesName,
+              paymentSourceType: payment.sourceType
             });
+          });
+        } else if (kpiType === 'invoices') {
+          baseList = scopedAll.filter(function (i) {
+            var d = i.invoice_date || i.date || '';
+            return d <= metricAsOf;
           });
         } else {
           baseList = scopedAll.filter(function (i) {
@@ -2058,15 +2068,15 @@
         var metaMap = {
           outstanding: { title: 'Outstanding', val: formatRpShort(summary.totalOutstanding), label: 'TOTAL OUTSTANDING', badge: summary.bisaDitagihkan > 0 ? 'PERLU TINDAK LANJUT' : 'TERKENDALI', desc: 'Saldo invoice dengan PIC sekarang per snapshot data ' + summary.portfolioAsOf + '.' },
           revenue: { title: 'Nilai Invoice', val: formatRpShort(summary.revenue), label: 'NILAI INVOICE', badge: 'BERDASARKAN ORDER', desc: 'Nilai invoice mengikuti Sales yang mendapatkan order, tanpa dipengaruhi status pembayarannya.' },
-          pembayaran: { title: 'Pembayaran Masuk', val: summary.paymentDataAvailable ? formatRpShort(summary.pembayaranMasuk) : 'Belum tersedia', label: 'PEMBAYARAN MASUK', badge: summary.paymentDataAvailable ? 'LEDGER TRANSAKSI' : 'LEDGER BELUM ADA', desc: summary.paymentDataAvailable ? 'Nominal dijumlahkan dari transaksi ledger berdasarkan tanggal pembayaran dan Sales penagih.' : 'Unggah sheet Payment_Ledger untuk melihat kas masuk per periode. QTY terjual tetap dihitung terpisah dari invoice.' },
+          pembayaran: { title: 'Pembayaran Masuk', val: summary.paymentDataAvailable ? formatRpShort(summary.pembayaranMasuk) : 'Belum tersedia', label: 'PEMBAYARAN MASUK', badge: summary.paymentBasis === 'ledger' ? 'LEDGER TRANSAKSI' : (summary.paymentBasis === 'invoice_snapshot' ? 'RINGKASAN INVOICE' : 'DATA BELUM TERSEDIA'), desc: summary.paymentBasis === 'ledger' ? 'Nominal dijumlahkan dari transaksi ledger berdasarkan tanggal pembayaran dan Sales penagih.' : (summary.paymentBasis === 'invoice_snapshot' ? 'Memakai total terbayar pada invoice berdasarkan tanggal bayar terakhir dan Sales KPI pembayaran. Ini bukan rincian cicilan atau kas per transaksi.' : 'Master belum menyediakan data pembayaran yang dapat dihitung. QTY terjual tetap dihitung terpisah dari invoice.') },
           qty: { title: 'QTY Penjualan', val: summary.totalQty.toLocaleString('id-ID') + ' pcs', label: 'TOTAL VOLUME PENJUALAN', badge: 'ON TRACK', desc: 'Total kuantitas fisik produk terjual pada periode aktif.' },
           achievement: { title: 'Achievement & Target', val: (summary.achievement != null ? summary.achievement.toFixed(1) + '%' : 'N/A'), label: 'PENCAPAIAN TARGET', badge: (summary.target == null ? (summary.targetStatus === 'incomplete' ? 'TARGET BELUM LENGKAP' : 'TARGET BELUM DITETAPKAN') : (summary.achievement == null ? 'TARGET 0' : (summary.achievement >= 80 ? 'ON TRACK' : 'PERLU DORONGAN'))), desc: (summary.target == null ? 'Realisasi ' + summary.totalQty.toLocaleString('id-ID') + ' pcs tetap tercatat. ' + (summary.targetStatus === 'incomplete' ? 'Target belum ditetapkan untuk sebagian Sales.' : 'Target periode ini belum ditetapkan.') : (summary.target === 0 ? 'Target periode tercatat 0 pcs, sehingga persentase achievement tidak dihitung.' : 'Realisasi ' + summary.totalQty.toLocaleString('id-ID') + ' pcs dari target ' + summary.target.toLocaleString('id-ID') + ' pcs.')) },
-          invoices: { title: 'Invoice & Outlet', val: summary.totalDataTerinput + ' Invoice', label: 'VOLUME INVOICE & OUTLET', badge: summary.tokoUnikCount + ' TOKO UNIK', desc: 'Daftar seluruh invoice dan gerai aktif dalam periode terpilih.' }
+          invoices: { title: 'Invoice & Outlet', val: summary.currentPicInvoicePortfolioCount + ' Invoice', label: 'PORTOFOLIO PIC SEKARANG', badge: summary.currentPicPortfolioQty.toLocaleString('id-ID') + ' PCS', desc: 'Invoice dengan PIC sekarang sesuai akun per snapshot data ' + summary.portfolioAsOf + '. KPI penjualan periode tetap mengikuti pemilik order.' }
         };
         var m = metaMap[kpiType] || metaMap.outstanding;
 
         document.getElementById('drillTitle').textContent = 'Drill-down KPI: ' + m.title + ' (' + m.val + ')';
-        document.getElementById('drillSubtitle').textContent = (kpiType === 'outstanding' ? 'Posisi per ' + formatShortIdDate(metricAsOf) : 'Periode: ' + filterDateLabel.textContent) + ' · Scope: ' + session.salesName + ' (Sales) · ' + baseList.length + (kpiType === 'pembayaran' ? ' transaksi ledger' : ' invoice berkontribusi');
+        document.getElementById('drillSubtitle').textContent = (kpiType === 'outstanding' || kpiType === 'invoices' ? 'Posisi per ' + formatShortIdDate(metricAsOf) : 'Periode: ' + filterDateLabel.textContent) + ' · Scope: ' + session.salesName + ' (Sales) · ' + baseList.length + (kpiType === 'pembayaran' ? (summary.paymentBasis === 'ledger' ? ' transaksi ledger' : ' ringkasan invoice') : ' invoice');
         document.getElementById('drillBannerLabel').textContent = m.label;
         document.getElementById('drillBannerValue').textContent = m.val;
         document.getElementById('drillBannerBadge').textContent = m.badge;
@@ -2093,9 +2103,9 @@
             : 'Target periode ini: ' + summary.target.toLocaleString('id-ID') + ' pcs';
         } else if (kpiType === 'pembayaran') {
           document.getElementById('drillRatioLabel').textContent = 'BATAS DATA PEMBAYARAN';
-          document.getElementById('drillRatioVal').textContent = summary.paymentDataAvailable ? 'Per transaksi' : 'Belum tersedia';
+          document.getElementById('drillRatioVal').textContent = summary.paymentBasis === 'ledger' ? 'Per transaksi' : (summary.paymentBasis === 'invoice_snapshot' ? 'Per invoice' : 'Belum tersedia');
           document.getElementById('drillRatioBar').style.width = '100%';
-          document.getElementById('drillRatioHint').textContent = summary.paymentDataAvailable ? 'Setiap baris adalah transaksi pembayaran dengan tanggal, nominal, invoice, dan Sales penagih.' : 'Master belum memuat ledger transaksi pembayaran. QTY terjual di kartu terpisah tetap mengikuti data invoice.';
+          document.getElementById('drillRatioHint').textContent = summary.paymentBasis === 'ledger' ? 'Setiap baris adalah transaksi pembayaran dengan tanggal, nominal, invoice, dan Sales penagih.' : (summary.paymentBasis === 'invoice_snapshot' ? 'Setiap baris merangkum total terbayar invoice berdasarkan tanggal bayar terakhir dan Sales KPI pembayaran. Rincian cicilan tidak tersedia.' : 'Master belum memuat data pembayaran. QTY terjual di kartu terpisah tetap mengikuti data invoice.');
         } else {
           document.getElementById('drillRatioLabel').textContent = 'CAKUPAN METRIK';
           document.getElementById('drillRatioVal').textContent = kpiType === 'outstanding' ? 'Portofolio PIC' : (kpiType === 'achievement' ? 'Target belum ditetapkan' : 'Berdasarkan order');
@@ -2106,15 +2116,15 @@
         }
         document.getElementById('drillRatioBar').parentElement.classList.toggle('hidden', kpiType !== 'pembayaran' && !(kpiType === 'achievement' && summary.achievement != null));
 
-        document.getElementById('drillAttributionHeading').textContent = kpiType === 'outstanding' ? 'ASAL ORDER / PIC' : (kpiType === 'pembayaran' ? 'SALES PENAGIH' : 'PIC PEMBAYARAN PADA SNAPSHOT');
+        document.getElementById('drillAttributionHeading').textContent = kpiType === 'outstanding' || kpiType === 'invoices' ? 'PEMILIK ORDER / PIC SEKARANG' : (kpiType === 'pembayaran' ? (summary.paymentBasis === 'ledger' ? 'SALES PENAGIH' : 'SALES KPI PEMBAYARAN') : 'PEMILIK ORDER');
 
         document.getElementById('drillDatePill').innerHTML = '<span class="material-symbols-outlined text-[15px] text-accent">calendar_today</span><span>' + (kpiType === 'outstanding' ? 'Posisi per ' + formatShortIdDate(metricAsOf) : filterDateLabel.textContent) + '</span>';
         var drillHeaders = document.querySelectorAll('#viewKpiDrilldown thead th');
         if (drillHeaders.length >= 8) {
-          drillHeaders[2].textContent = kpiType === 'pembayaran' ? 'TANGGAL BAYAR' : 'TANGGAL INVOICE';
+          drillHeaders[2].textContent = kpiType === 'pembayaran' ? (summary.paymentBasis === 'ledger' ? 'TANGGAL BAYAR' : 'TANGGAL BAYAR TERAKHIR') : 'TANGGAL INVOICE';
           drillHeaders[3].textContent = kpiType === 'pembayaran' ? 'JATUH TEMPO' : 'JATUH TEMPO';
           drillHeaders[4].textContent = kpiType === 'pembayaran' ? 'NILAI INVOICE' : 'TOTAL NILAI';
-          drillHeaders[5].textContent = kpiType === 'pembayaran' ? 'NOMINAL TRANSAKSI' : 'SUDAH DIBAYAR';
+          drillHeaders[5].textContent = kpiType === 'pembayaran' ? (summary.paymentBasis === 'ledger' ? 'NOMINAL TRANSAKSI' : 'TOTAL TERBAYAR INVOICE') : 'SUDAH DIBAYAR';
           drillHeaders[6].textContent = kpiType === 'pembayaran' ? 'SISA OUTSTANDING' : 'SISA OUTSTANDING';
         }
 
@@ -2140,7 +2150,7 @@
         var tbody = document.getElementById('drillTableBody');
         tbody.innerHTML = '';
         if (filtered.length === 0) {
-          tbody.innerHTML = '<tr><td colspan="10" class="py-8 text-center text-text-muted">' + (kpiType === 'pembayaran' && !summary.paymentDataAvailable ? 'Ledger transaksi pembayaran belum tersedia. Unggah sheet Payment_Ledger untuk mengaktifkan KPI ini.' : (kpiType === 'pembayaran' ? 'Tidak ada transaksi pembayaran pada periode ini.' : 'Tidak ada invoice berkontribusi untuk filter ini.')) + '</td></tr>';
+          tbody.innerHTML = '<tr><td colspan="10" class="py-8 text-center text-text-muted">' + (kpiType === 'pembayaran' && !summary.paymentDataAvailable ? 'Data pembayaran belum tersedia pada sumber master.' : (kpiType === 'pembayaran' ? 'Tidak ada data pembayaran pada periode ini.' : 'Tidak ada invoice berkontribusi untuk filter ini.')) + '</td></tr>';
         } else {
           filtered.forEach(function (inv) {
             var st = FADE_ENGINE.evaluateInvoiceState(inv, metricAsOf);
@@ -2153,17 +2163,17 @@
             tr.innerHTML =
               '<td class="py-3 px-3.5"><span class="font-mono font-semibold text-text-primary text-[11px]">' + esc(invId) + '</span></td>' +
               '<td class="py-3 px-3.5 text-xs text-text-primary font-medium max-w-[180px] truncate" title="' + esc(invStore) + '">' + esc(invStore) + '</td>' +
-              '<td class="py-3 px-3.5 text-xs text-text-secondary">' + formatShortIdDate(kpiType === 'pembayaran' ? inv.paymentDate : (inv.date || inv.invoice_date)) + (kpiType === 'pembayaran' ? '<span class="block text-[10px] text-text-muted">' + esc(inv.paymentId || '') + '</span>' : '') + '</td>' +
+              '<td class="py-3 px-3.5 text-xs text-text-secondary">' + formatShortIdDate(kpiType === 'pembayaran' ? inv.paymentDate : (inv.date || inv.invoice_date)) + (kpiType === 'pembayaran' && summary.paymentBasis === 'ledger' ? '<span class="block text-[10px] text-text-muted">' + esc(inv.paymentId || '') + '</span>' : '') + '</td>' +
               '<td class="py-3 px-3.5 text-xs text-text-secondary">' + (kpiType === 'pembayaran' ? '—' : formatShortIdDate(inv.dueDate || inv.due_date)) + '</td>' +
               '<td class="py-3 px-3.5 text-right tabular-nums text-xs text-text-primary font-semibold">' + (kpiType === 'pembayaran' ? 'Rp ' + Number(st.revenue || 0).toLocaleString('id-ID') : 'Rp ' + st.revenue.toLocaleString('id-ID')) + '</td>' +
               '<td class="py-3 px-3.5 text-right tabular-nums text-xs text-text-secondary">' + (kpiType === 'pembayaran' ? 'Rp ' + Number(inv.paymentAmount || 0).toLocaleString('id-ID') : 'Rp ' + st.dibayar.toLocaleString('id-ID')) + '</td>' +
               '<td class="py-3 px-3.5 text-right tabular-nums text-xs font-bold">' + (kpiType === 'pembayaran' ? '—' : 'Rp ' + st.sisa.toLocaleString('id-ID')) + '</td>' +
-              '<td class="py-3 px-3.5 text-center">' + (kpiType === 'pembayaran' ? '<span class="text-text-secondary">Transaksi</span>' : getStatusBadgeHtml(st, st.dibayar)) + '</td>' +
+              '<td class="py-3 px-3.5 text-center">' + (kpiType === 'pembayaran' ? '<span class="text-text-secondary">' + (summary.paymentBasis === 'ledger' ? 'Transaksi' : 'Ringkasan invoice') + '</span>' : getStatusBadgeHtml(st, st.dibayar)) + '</td>' +
               '<td class="py-3 px-3.5 text-center text-[10px] text-text-secondary">' + (kpiType === 'pembayaran'
                 ? esc(inv.collectorName || '-')
-                : kpiType === 'outstanding'
+                : kpiType === 'outstanding' || kpiType === 'invoices'
                 ? (FADE_ENGINE.getCurrentSalesName(inv) === FADE_ENGINE.getOrderSalesName(inv) ? 'Order sendiri' : 'Limpahan dari ' + esc(FADE_ENGINE.getOrderSalesName(inv)))
-                : esc(FADE_ENGINE.getPaymentSalesName(inv))) + '</td>' +
+                : esc(FADE_ENGINE.getOrderSalesName(inv))) + '</td>' +
               '<td class="py-3 px-3.5 text-center"><button type="button" data-inv="' + esc(invId) + '" class="drill-detail-btn px-2.5 py-1.5 rounded-lg bg-surface-2 hover:bg-surface-hover border border-border-default text-text-primary text-[11px] font-semibold transition-colors cursor-pointer">Detail →</button></td>';
             tbody.appendChild(tr);
           });
@@ -2373,7 +2383,7 @@
 
         document.getElementById('detFieldInvId').textContent = invoiceId;
         var picHandover = getInvoicePicHandover(inv);
-        document.getElementById('detFieldSalesPic').innerHTML = '<span class="flex flex-col gap-1"><span>Historis: ' + esc(picHandover.historical) + '</span><span>Pemilik order: ' + esc(picHandover.order) + '</span><span>PIC pembayaran pada snapshot invoice: ' + esc(picHandover.payment) + '</span><span>PIC sekarang: ' + esc(picHandover.current) + '</span><span class="text-[11px] text-text-muted">PIC pembayaran pada invoice bukan rincian per transaksi; penagih aktual mengikuti Payment_Ledger.</span><span class="text-[11px] text-text-muted">Tanggal efektif handover belum tersedia pada master.</span></span>';
+        document.getElementById('detFieldSalesPic').innerHTML = '<span class="flex flex-col gap-1"><span>Historis: ' + esc(picHandover.historical) + '</span><span>Pemilik order: ' + esc(picHandover.order) + '</span><span>Sales KPI pembayaran pada snapshot invoice: ' + esc(picHandover.payment) + '</span><span>PIC sekarang: ' + esc(picHandover.current) + '</span><span class="text-[11px] text-text-muted">Snapshot master tidak merinci cicilan. Jika tersedia, Payment_Ledger menjadi sumber penagih per transaksi.</span><span class="text-[11px] text-text-muted">Tanggal efektif handover belum tersedia pada master.</span></span>';
         document.getElementById('detFieldDate').textContent = formatShortIdDate(inv.date || inv.invoice_date);
         document.getElementById('detFieldPaymentDate').textContent = formatPaymentDate(inv.lastPaymentDate || inv.last_payment_date);
         document.getElementById('detFieldDueDate').innerHTML = formatShortIdDate(inv.dueDate || inv.due_date) + (st.hariTerlambat > 0 ? ' <span class="ml-1 px-1.5 py-0.5 rounded bg-status-danger/15 text-status-danger text-[10px] font-bold">Telat ' + st.hariTerlambat + ' hari</span>' : '');
@@ -3186,14 +3196,25 @@
       var savedSidebarState = localStorage.getItem('fade_sidebar_state');
       if (savedSidebarState === 'collapsed' && window.innerWidth >= 768) {
         document.body.classList.add('sidebar-collapsed');
+        document.body.classList.remove('sidebar-expanded');
         if (sidebarToggleBtn) {
           sidebarToggleBtn.setAttribute('aria-label', 'Bentangkan Sidebar');
           sidebarToggleBtn.setAttribute('title', 'Bentangkan Sidebar');
         }
+      } else if (savedSidebarState === 'expanded') {
+        document.body.classList.remove('sidebar-collapsed');
+        document.body.classList.add('sidebar-expanded');
+      } else if (window.innerWidth >= 768 && window.innerWidth <= 1199 && sidebarToggleBtn) {
+        sidebarToggleBtn.setAttribute('aria-label', 'Bentangkan Sidebar');
+        sidebarToggleBtn.setAttribute('title', 'Bentangkan Sidebar');
       }
       if (sidebarToggleBtn) {
         sidebarToggleBtn.addEventListener('click', function () {
-          var isCollapsed = document.body.classList.toggle('sidebar-collapsed');
+          var compactWidth = window.innerWidth >= 768 && window.innerWidth <= 1199;
+          var isCollapsed = document.body.classList.contains('sidebar-collapsed') || (compactWidth && !document.body.classList.contains('sidebar-expanded'));
+          isCollapsed = !isCollapsed;
+          document.body.classList.toggle('sidebar-collapsed', isCollapsed);
+          document.body.classList.toggle('sidebar-expanded', !isCollapsed);
           localStorage.setItem('fade_sidebar_state', isCollapsed ? 'collapsed' : 'expanded');
           sidebarToggleBtn.setAttribute('aria-label', isCollapsed ? 'Bentangkan Sidebar' : 'Ciutkan Sidebar');
           sidebarToggleBtn.setAttribute('title', isCollapsed ? 'Bentangkan Sidebar' : 'Ciutkan Sidebar');
@@ -3202,6 +3223,12 @@
               window.FADE_TREND_CHART.resize();
             }
           }, 210);
+        });
+        window.addEventListener('resize', function () {
+          if (localStorage.getItem('fade_sidebar_state')) return;
+          var compact = window.innerWidth >= 768 && window.innerWidth <= 1199;
+          sidebarToggleBtn.setAttribute('aria-label', compact ? 'Bentangkan Sidebar' : 'Ciutkan Sidebar');
+          sidebarToggleBtn.setAttribute('title', compact ? 'Bentangkan Sidebar' : 'Ciutkan Sidebar');
         });
       }
 

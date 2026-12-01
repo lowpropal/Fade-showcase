@@ -197,6 +197,9 @@
     var invoiceTotal = data.invoiceTotal != null ? Number(data.invoiceTotal) : (qty * unitPrice);
     var otherSettlement = Math.max(0, Number(data.otherSettlement != null ? data.otherSettlement : (data.other_settlement_idr || data.penyelesaianLain || 0)));
     var paidTotal = Math.max(0, Math.min(invoiceTotal - otherSettlement, Number(data.paidTotal != null ? data.paidTotal : (data.paid_total_idr || 0))));
+    var paymentSnapshotAvailable = data.paymentSnapshotAvailable != null
+      ? Boolean(data.paymentSnapshotAvailable)
+      : [data.paidTotal, data.paid_total_idr, data.terbayar_idr].some(function (value) { return value != null && value !== ''; });
     var outstanding = Math.max(0, invoiceTotal - otherSettlement - paidTotal);
     var status = outstanding <= 0 ? 'PAID' : (paidTotal > 0 ? 'PARTIAL' : 'UNPAID');
 
@@ -231,9 +234,10 @@
       invoiceTotal: invoiceTotal,
       dueDate: data.dueDate || data.due_date || null,
       paidTotal: paidTotal,
+      paymentSnapshotAvailable: paymentSnapshotAvailable,
       otherSettlement: otherSettlement,
       outstanding: outstanding,
-      lastPaymentDate: paidTotal > 0 ? (data.lastPaymentDate || data.last_payment_date || data.date || '2026-11-18') : null,
+      lastPaymentDate: paidTotal > 0 ? (data.lastPaymentDate || data.last_payment_date || data.tglBayarTerakhir || null) : null,
       status: status,
       statusBayarRaw: data.statusBayarRaw || (status === 'PAID' ? 'Lunas' : (status === 'PARTIAL' ? 'Sebagian Terbayar' : 'Belum Bayar')),
       jenisPartner: data.jenisPartner || data.partnerType || 'Retail',

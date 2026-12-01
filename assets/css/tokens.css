@@ -216,6 +216,35 @@ body {
   }
 }
 
+@media (min-width: 768px) and (max-width: 1199px) {
+  body:not(.sidebar-expanded) .shell-sidebar {
+    width: 66px !important;
+  }
+  body:not(.sidebar-expanded) .shell-sidebar .sidebar-brand-text,
+  body:not(.sidebar-expanded) .shell-sidebar .nav-label,
+  body:not(.sidebar-expanded) .shell-sidebar .logout-label {
+    display: none !important;
+  }
+  body:not(.sidebar-expanded) .shell-sidebar .sidebar-brand-row,
+  body:not(.sidebar-expanded) .shell-sidebar .sidebar-nav-container {
+    padding-left: 0.5rem !important;
+    padding-right: 0.5rem !important;
+  }
+  body:not(.sidebar-expanded) .shell-sidebar .sidebar-brand-row,
+  body:not(.sidebar-expanded) .shell-sidebar .nav-item,
+  body:not(.sidebar-expanded) .shell-sidebar #sidebarLogoutBtn {
+    justify-content: center !important;
+  }
+  body:not(.sidebar-expanded) .shell-sidebar .nav-item,
+  body:not(.sidebar-expanded) .shell-sidebar #sidebarLogoutBtn {
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+  }
+  body:not(.sidebar-expanded) .shell-main-content {
+    padding-left: 66px !important;
+  }
+}
+
 /* Table row dividers use the FADE theme token. */
 tbody.divide-y > :not([hidden]) ~ :not([hidden]) {
   border-top-color: var(--border-subtle);

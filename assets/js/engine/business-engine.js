@@ -210,35 +210,74 @@
       if (store) uniqueStores.add(store);
     });
 
-    // Invoice quantities and values stay with the order owner; payment amounts follow the collector.
+    // Invoice KPIs follow the order owner; payment KPIs use the last-payment invoice snapshot when no ledger exists.
     var monthlyMetrics = Array.isArray(options.salesMonthlyMetrics) ? options.salesMonthlyMetrics : [];
     var qtyItemTerjual = totalQty;
     var totalPayments = 0;
     var paymentTransactions = [];
-    // Payment dates describe actual transactions and must not inherit the invoice snapshot cutoff.
     var paymentRangeEnd = pContext.sampai;
     var invoiceById = new Map((invoices || []).map(function (invoice) { return [String(invoice.id || invoice.invoice_id || ''), invoice]; }));
-    paymentLedger.forEach(function (payment) {
-      var paymentDate = payment.date || payment.paymentDate || payment.payment_date || '';
-      var collectorName = canonicalSalesName(payment.salesName || payment.sales_name || payment.collectorName || '');
-      var matchesCollector = role === 'sales'
+    var hasInvoicePaymentSnapshot = (invoices || []).some(function (invoice) {
+      if (!invoice) return false;
+      if (invoice.paymentSnapshotAvailable != null) return invoice.paymentSnapshotAvailable === true;
+      return (Object.prototype.hasOwnProperty.call(invoice, 'paidTotal') && invoice.paidTotal != null)
+        || (Object.prototype.hasOwnProperty.call(invoice, 'paid_total_idr') && invoice.paid_total_idr != null);
+    });
+    var paymentBasis = paymentLedger.length ? 'ledger' : (hasInvoicePaymentSnapshot ? 'invoice_snapshot' : 'unavailable');
+    var paymentMissingDetailsCount = 0;
+
+    function matchesPaymentSales(collectorName) {
+      if (!collectorName) return false;
+      return role === 'sales'
         ? salesNamesMatch(collectorName, userSales)
         : (!selectedSales || selectedSales === 'all' || salesNamesMatch(collectorName, selectedSales));
-      if (!matchesCollector || paymentDate < pContext.dari || paymentDate > paymentRangeEnd) return;
-      var invoiceId = String(payment.invoiceId || payment.invoice_id || '').trim();
-      var invoice = invoiceById.get(invoiceId);
-      var transaction = Object.assign({}, payment, {
-        invoiceId: invoiceId,
-        date: paymentDate,
-        amount: Number(payment.amount != null ? payment.amount : (payment.amount_idr || payment.nominal_idr || 0)),
-        salesName: collectorName,
-        orderSalesName: invoice ? getOrderSalesName(invoice) : ''
+    }
+
+    if (paymentLedger.length) {
+      paymentLedger.forEach(function (payment) {
+        var paymentDate = payment.date || payment.paymentDate || payment.payment_date || '';
+        var collectorName = canonicalSalesName(payment.salesName || payment.sales_name || payment.collectorName || '');
+        if (!matchesPaymentSales(collectorName) || paymentDate < pContext.dari || paymentDate > paymentRangeEnd) return;
+        var invoiceId = String(payment.invoiceId || payment.invoice_id || '').trim();
+        var invoice = invoiceById.get(invoiceId);
+        var transaction = Object.assign({}, payment, {
+          invoiceId: invoiceId,
+          date: paymentDate,
+          amount: Number(payment.amount != null ? payment.amount : (payment.amount_idr || payment.nominal_idr || 0)),
+          salesName: collectorName,
+          orderSalesName: invoice ? getOrderSalesName(invoice) : '',
+          sourceType: 'ledger'
+        });
+        if (transaction.amount > 0) {
+          totalPayments += transaction.amount;
+          paymentTransactions.push(transaction);
+        }
       });
-      if (transaction.amount > 0) {
-        totalPayments += transaction.amount;
-        paymentTransactions.push(transaction);
-      }
-    });
+    } else if (paymentBasis === 'invoice_snapshot') {
+      (invoices || []).forEach(function (invoice) {
+        var paidTotal = Number(invoice.paid_total_idr != null ? invoice.paid_total_idr : (invoice.paidTotal || 0));
+        if (paidTotal <= 0) return;
+        var paymentDate = invoice.last_payment_date || invoice.lastPaymentDate || invoice.tglBayarTerakhir || '';
+        var collectorName = canonicalSalesName(invoice.sales_kpi_pembayaran || invoice.salesKpiPembayaran || '');
+        if (!paymentDate || !collectorName) {
+          paymentMissingDetailsCount++;
+          return;
+        }
+        if (!matchesPaymentSales(collectorName) || paymentDate < pContext.dari || paymentDate > paymentRangeEnd) return;
+        var invoiceId = String(invoice.id || invoice.invoice_id || '').trim();
+        if (!invoiceId) return;
+        paymentTransactions.push({
+          id: null,
+          invoiceId: invoiceId,
+          date: paymentDate,
+          amount: paidTotal,
+          salesName: collectorName,
+          orderSalesName: getOrderSalesName(invoice),
+          sourceType: 'invoice_snapshot'
+        });
+        totalPayments += paidTotal;
+      });
+    }
 
     // Outstanding and status describe the latest loaded portfolio snapshot, not the selected KPI period.
     var portfolioAsOf = snapshot;
@@ -247,12 +286,28 @@
     var invoiceOutstandingCount = 0;
     var invoiceTerlambatCount = 0;
     var currentPicInvoicePortfolioCount = 0;
+    var currentPicPortfolioQty = 0;
+    var currentPicPortfolioOwnOrderCount = 0;
+    var currentPicPortfolioOwnOrderQty = 0;
+    var currentPicPortfolioOtherOrderCount = 0;
+    var currentPicPortfolioOtherOrderQty = 0;
+    var currentPicPortfolioStores = new Set();
     var statusInvoiceCounts = { lunas: 0, sebagian: 0, terlambat: 0, belumJatuhTempo: 0 };
 
     currentPicInvoices.forEach(function (i) {
       var invDate = i.invoice_date || i.date || i.tanggal || i.d;
       if (invDate <= portfolioAsOf) {
         currentPicInvoicePortfolioCount++;
+        currentPicPortfolioQty += Number(i.qty != null ? i.qty : (i.q || 0));
+        var portfolioStore = i.store_name || i.storeName || i.toko || i.t;
+        if (portfolioStore) currentPicPortfolioStores.add(portfolioStore);
+        if (salesNamesMatch(getCurrentSalesName(i), getOrderSalesName(i))) {
+          currentPicPortfolioOwnOrderCount++;
+          currentPicPortfolioOwnOrderQty += Number(i.qty != null ? i.qty : (i.q || 0));
+        } else {
+          currentPicPortfolioOtherOrderCount++;
+          currentPicPortfolioOtherOrderQty += Number(i.qty != null ? i.qty : (i.q || 0));
+        }
         var st = evaluateInvoiceState(i, portfolioAsOf);
         if (st.sisa <= 0) statusInvoiceCounts.lunas++;
         else if (st.isPartial) statusInvoiceCounts.sebagian++;
@@ -357,12 +412,20 @@
       revenue: totalRevenue,
       penyelesaianLain: totalSettlement,
       pembayaranMasuk: totalPayments,
-      paymentDataAvailable: paymentLedger.length > 0,
+      paymentDataAvailable: paymentBasis !== 'unavailable',
+      paymentBasis: paymentBasis,
+      paymentMissingDetailsCount: paymentMissingDetailsCount,
       paymentTransactions: paymentTransactions,
       qtyItemTerjual: qtyItemTerjual,
       totalCurrentPicInvoicesInScope: currentPicInvoices.length,
       currentPicInvoiceCount: currentPicInvoicesInRange.length,
       currentPicInvoicePortfolioCount: currentPicInvoicePortfolioCount,
+      currentPicPortfolioQty: currentPicPortfolioQty,
+      currentPicPortfolioOwnOrderCount: currentPicPortfolioOwnOrderCount,
+      currentPicPortfolioOwnOrderQty: currentPicPortfolioOwnOrderQty,
+      currentPicPortfolioOtherOrderCount: currentPicPortfolioOtherOrderCount,
+      currentPicPortfolioOtherOrderQty: currentPicPortfolioOtherOrderQty,
+      currentPicPortfolioStoreCount: currentPicPortfolioStores.size,
       currentPicStatusInvoiceCounts: statusInvoiceCounts,
       portfolioAsOf: portfolioAsOf,
       currentPicNilaiInvoice: currentPicInvoiceValue,
