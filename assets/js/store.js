@@ -24,6 +24,33 @@
     INITIALIZED: 'fade_showcase_initialized_v021'
   };
   var pendingBackendWrites = Promise.resolve();
+  var volatileBackendCache = null;
+
+  function readCachedValue(key, fallback) {
+    if (volatileBackendCache && Object.prototype.hasOwnProperty.call(volatileBackendCache, key)) {
+      return volatileBackendCache[key];
+    }
+    try {
+      var raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : fallback;
+    } catch (e) {
+      return fallback;
+    }
+  }
+
+  function updateVolatileValue(key, value) {
+    if (volatileBackendCache) volatileBackendCache[key] = value;
+  }
+
+  function writeCachedValue(key, value) {
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+      updateVolatileValue(key, value);
+    } catch (error) {
+      if (!volatileBackendCache || !Object.prototype.hasOwnProperty.call(volatileBackendCache, key)) throw error;
+      volatileBackendCache[key] = value;
+    }
+  }
 
   function trackBackendWrite(write, resource) {
     pendingBackendWrites = Promise.all([
@@ -92,20 +119,14 @@
   }
 
   function getInvoices() {
-    try {
-      var raw = localStorage.getItem(STORAGE_KEYS.INVOICES);
-      return raw ? JSON.parse(raw) : [];
-    } catch (e) {
-      return [];
-    }
+    return readCachedValue(STORAGE_KEYS.INVOICES, []);
   }
 
   function saveInvoices(invoices, options) {
     options = options || {};
     try {
-      var previous = localStorage.getItem(STORAGE_KEYS.INVOICES);
-      var previousIds = previous ? JSON.parse(previous).map(function (invoice) { return invoice.id || invoice.invoice_id; }) : [];
-      localStorage.setItem(STORAGE_KEYS.INVOICES, JSON.stringify(invoices));
+      var previousIds = getInvoices().map(function (invoice) { return invoice.id || invoice.invoice_id; });
+      writeCachedValue(STORAGE_KEYS.INVOICES, invoices);
       if (!options.skipBackend && root.FADE_AUTH && root.FADE_STORE.getActiveSession()) {
         trackBackendWrite(root.FADE_AUTH.persistInvoices(invoices, previousIds), 'invoice');
       }
@@ -117,21 +138,11 @@
   }
 
   function getRewards() {
-    try {
-      var raw = localStorage.getItem(STORAGE_KEYS.REWARDS);
-      return raw ? JSON.parse(raw) : [];
-    } catch (e) {
-      return [];
-    }
+    return readCachedValue(STORAGE_KEYS.REWARDS, []);
   }
 
   function getPaymentLedger() {
-    try {
-      var raw = localStorage.getItem(STORAGE_KEYS.PAYMENT_LEDGER);
-      return raw ? JSON.parse(raw) : [];
-    } catch (e) {
-      return [];
-    }
+    return readCachedValue(STORAGE_KEYS.PAYMENT_LEDGER, []);
   }
 
   function savePaymentLedger(payments, options) {
@@ -139,7 +150,7 @@
     try {
       var previousIds = getPaymentLedger().map(function (payment) { return payment.id || payment.payment_id; });
       var normalized = Array.isArray(payments) ? payments : [];
-      localStorage.setItem(STORAGE_KEYS.PAYMENT_LEDGER, JSON.stringify(normalized));
+      writeCachedValue(STORAGE_KEYS.PAYMENT_LEDGER, normalized);
       if (!options.skipBackend && root.FADE_AUTH && getActiveSession()) {
         trackBackendWrite(root.FADE_AUTH.persistPaymentLedger(normalized, previousIds), 'payment ledger');
       }
@@ -151,19 +162,14 @@
   }
 
   function getConsignmentBalances() {
-    try {
-      var raw = localStorage.getItem(STORAGE_KEYS.CONSIGNMENT);
-      return raw ? JSON.parse(raw) : [];
-    } catch (e) {
-      return [];
-    }
+    return readCachedValue(STORAGE_KEYS.CONSIGNMENT, []);
   }
 
   function saveConsignmentBalances(rows, options) {
     options = options || {};
     var normalized = Array.isArray(rows) ? rows : [];
     try {
-      localStorage.setItem(STORAGE_KEYS.CONSIGNMENT, JSON.stringify(normalized));
+      writeCachedValue(STORAGE_KEYS.CONSIGNMENT, normalized);
       if (!options.skipBackend && root.FADE_AUTH && root.FADE_STORE.getActiveSession()) {
         trackBackendWrite(root.FADE_AUTH.persistConsignmentBalances(normalized), 'consignment');
       }
@@ -177,10 +183,9 @@
   function saveRewards(rewards, options) {
     options = options || {};
     try {
-      var previous = localStorage.getItem(STORAGE_KEYS.REWARDS);
-      var previousIds = previous ? JSON.parse(previous).map(function (reward) { return reward.id || reward.reward_id; }) : [];
+      var previousIds = getRewards().map(function (reward) { return reward.id || reward.reward_id; });
       var normalized = Array.isArray(rewards) ? rewards : [];
-      localStorage.setItem(STORAGE_KEYS.REWARDS, JSON.stringify(normalized));
+      writeCachedValue(STORAGE_KEYS.REWARDS, normalized);
       if (!options.skipBackend && root.FADE_AUTH && root.FADE_STORE.getActiveSession()) {
         trackBackendWrite(root.FADE_AUTH.persistRewards(normalized, previousIds), 'reward');
       }
@@ -310,21 +315,11 @@
   }
 
   function getTargets() {
-    try {
-      var raw = localStorage.getItem(STORAGE_KEYS.TARGETS);
-      var parsed = raw ? JSON.parse(raw) : {};
-      return parsed;
-    } catch (e) {
-      return {};
-    }
+    return readCachedValue(STORAGE_KEYS.TARGETS, {});
   }
 
   function getSalesMonthlyMetrics() {
-    try {
-      return JSON.parse(localStorage.getItem(STORAGE_KEYS.SALES_MONTHLY) || '[]');
-    } catch (e) {
-      return [];
-    }
+    return readCachedValue(STORAGE_KEYS.SALES_MONTHLY, []);
   }
 
   function saveTargets(records, options) {
@@ -337,9 +332,9 @@
         var targetSet = record.targetSet !== false && record.target != null && String(record.target).trim() !== '';
         next[record.key] = targetSet ? Number(record.target) : null;
       });
-      localStorage.setItem(STORAGE_KEYS.TARGETS, JSON.stringify(next));
+      writeCachedValue(STORAGE_KEYS.TARGETS, next);
       if (Array.isArray(records)) {
-        localStorage.setItem(STORAGE_KEYS.SALES_MONTHLY, JSON.stringify(records.map(function (record) {
+        var monthlyRecords = records.map(function (record) {
           var data = record.data || {};
           var source = data.sourceRow || [];
           var targetSet = record.targetSet !== false && record.target != null && String(record.target).trim() !== '';
@@ -358,7 +353,8 @@
             invoiceCount: data.invoiceCount != null ? Number(data.invoiceCount) : Number(source[11] || 0),
             clientCount: data.clientCount != null ? Number(data.clientCount) : Number(source[12] || 0)
           };
-        })));
+        });
+        writeCachedValue(STORAGE_KEYS.SALES_MONTHLY, monthlyRecords);
       }
       if (!options.skipBackend && root.FADE_AUTH && root.FADE_STORE.getActiveSession()) {
         trackBackendWrite(root.FADE_AUTH.persistTargets(records || [], Object.keys(previous)), 'target');
@@ -370,12 +366,7 @@
   }
 
   function getSalesList() {
-    try {
-      var raw = localStorage.getItem(STORAGE_KEYS.SALES);
-      return raw ? JSON.parse(raw) : [];
-    } catch (e) {
-      return [];
-    }
+    return readCachedValue(STORAGE_KEYS.SALES, []);
   }
 
   function getUniqueSalesNames() {
@@ -436,12 +427,7 @@
   }
 
   function getStoresList() {
-    try {
-      var raw = localStorage.getItem(STORAGE_KEYS.STORES);
-      return raw ? JSON.parse(raw) : [];
-    } catch (e) {
-      return [];
-    }
+    return readCachedValue(STORAGE_KEYS.STORES, []);
   }
 
   function getActiveSession() {
@@ -497,8 +483,19 @@
       localStorage.setItem(STORAGE_KEYS.INITIALIZED, 'true');
     }
 
+    var memoryCache = {};
+    memoryCache[STORAGE_KEYS.INVOICES] = dataset.invoices || [];
+    memoryCache[STORAGE_KEYS.REWARDS] = dataset.rewards || [];
+    memoryCache[STORAGE_KEYS.PAYMENT_LEDGER] = dataset.paymentLedger || [];
+    memoryCache[STORAGE_KEYS.TARGETS] = targets;
+    memoryCache[STORAGE_KEYS.SALES_MONTHLY] = salesMonthly;
+    memoryCache[STORAGE_KEYS.SALES] = dataset.sales || [];
+    memoryCache[STORAGE_KEYS.STORES] = dataset.stores || [];
+    memoryCache[STORAGE_KEYS.CONSIGNMENT] = dataset.consignment || [];
+
     try {
       writeDatasetCache();
+      volatileBackendCache = null;
     } catch (error) {
       var quotaExceeded = error && (
         error.name === 'QuotaExceededError' ||
@@ -511,7 +508,13 @@
       // Server recovery snapshots live in Supabase and do not need browser storage.
       localStorage.removeItem(STORAGE_KEYS.SNAPSHOTS);
       localStorage.removeItem(STORAGE_KEYS.REWARD_SNAPSHOTS);
-      writeDatasetCache();
+      try {
+        writeDatasetCache();
+        volatileBackendCache = null;
+      } catch (retryError) {
+        volatileBackendCache = memoryCache;
+        console.warn('Browser storage is full; dashboard data will use the current session cache.', retryError);
+      }
     }
   }
 

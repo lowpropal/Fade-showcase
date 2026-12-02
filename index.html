@@ -238,7 +238,8 @@
       };
 
       FADE_AUTH.restoreSession().then(function (session) {
-        if (session) window.location.replace(FADE_AUTH.routeForRole(session.role));
+        var backendRetry = new URLSearchParams(window.location.search).get('error') === 'backend';
+        if (session && !backendRetry) window.location.replace(FADE_AUTH.routeForRole(session.role));
       });
 
       form.addEventListener('submit', async function (e) {
