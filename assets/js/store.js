@@ -23,10 +23,19 @@
     AUDIT_LOG: 'fade_showcase_audit_log_v021',
     INITIALIZED: 'fade_showcase_initialized_v021'
   };
+  var DATASET_KEYS = new Set([
+    STORAGE_KEYS.INVOICES, STORAGE_KEYS.REWARDS, STORAGE_KEYS.PAYMENT_LEDGER,
+    STORAGE_KEYS.TARGETS, STORAGE_KEYS.SALES_MONTHLY, STORAGE_KEYS.SALES,
+    STORAGE_KEYS.STORES, STORAGE_KEYS.CONSIGNMENT
+  ]);
   var pendingBackendWrites = Promise.resolve();
   var volatileBackendCache = null;
 
   function readCachedValue(key, fallback) {
+    if (DATASET_KEYS.has(key)) {
+      return volatileBackendCache && Object.prototype.hasOwnProperty.call(volatileBackendCache, key)
+        ? volatileBackendCache[key] : fallback;
+    }
     if (volatileBackendCache && Object.prototype.hasOwnProperty.call(volatileBackendCache, key)) {
       return volatileBackendCache[key];
     }
@@ -43,6 +52,11 @@
   }
 
   function writeCachedValue(key, value) {
+    if (DATASET_KEYS.has(key)) {
+      if (!volatileBackendCache) volatileBackendCache = {};
+      volatileBackendCache[key] = value;
+      return;
+    }
     try {
       localStorage.setItem(key, JSON.stringify(value));
       updateVolatileValue(key, value);
@@ -73,49 +87,20 @@
   }
 
   function init() {
-    try {
-      var isInit = localStorage.getItem(STORAGE_KEYS.INITIALIZED);
-      var rawInvoices = localStorage.getItem(STORAGE_KEYS.INVOICES);
-      // Auto-reset if not initialized or if legacy dummy data (QA26- prefix) detected
-      var hasDummy = false;
-      if (rawInvoices) {
-        try {
-          var parsed = JSON.parse(rawInvoices);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            var firstId = String(parsed[0].id || parsed[0].invoice_id || '');
-            if (firstId.startsWith('QA26-') || firstId.includes('SYN-')) {
-              hasDummy = true;
-            }
-          }
-        } catch (e) {
-          hasDummy = true;
-        }
-      }
-
-      if (!isInit || !rawInvoices || hasDummy) {
-        resetToDefault();
-      }
-    } catch (e) {
-      console.warn('localStorage access failed, using in-memory state', e);
-    }
+    // The server is authoritative. Clear only legacy browser copies before Auth starts.
+    Array.from(DATASET_KEYS).concat([
+      STORAGE_KEYS.SNAPSHOTS, STORAGE_KEYS.REWARD_SNAPSHOTS,
+      STORAGE_KEYS.ACTIVE_UPLOAD, STORAGE_KEYS.INITIALIZED,
+      STORAGE_KEYS.UPLOAD_LOG, STORAGE_KEYS.AUDIT_LOG
+    ]).forEach(function (key) {
+      try { localStorage.removeItem(key); } catch (error) {}
+    });
   }
 
   function resetToDefault() {
-    if (root.FADE_AUTH) {
-      return root.FADE_AUTH.loadDataset().then(hydrateFromBackend);
-    }
-    try {
-      localStorage.setItem(STORAGE_KEYS.INVOICES, '[]');
-      localStorage.setItem(STORAGE_KEYS.REWARDS, '[]');
-      localStorage.setItem(STORAGE_KEYS.PAYMENT_LEDGER, '[]');
-      localStorage.setItem(STORAGE_KEYS.TARGETS, '{}');
-      localStorage.setItem(STORAGE_KEYS.SALES, '[]');
-      localStorage.setItem(STORAGE_KEYS.STORES, '[]');
-      localStorage.setItem(STORAGE_KEYS.UPLOAD_LOG, '[]');
-      localStorage.setItem(STORAGE_KEYS.INITIALIZED, 'true');
-    } catch (e) {
-      console.error('Failed to reset store', e);
-    }
+    if (root.FADE_AUTH) return root.FADE_AUTH.loadDataset().then(hydrateFromBackend);
+    volatileBackendCache = {};
+    DATASET_KEYS.forEach(function (key) { volatileBackendCache[key] = key === STORAGE_KEYS.TARGETS ? {} : []; });
   }
 
   function getInvoices() {
@@ -471,51 +456,15 @@
         clientCount: data.clientCount != null ? Number(data.clientCount) : Number(source[12] || 0)
       });
     });
-    function writeDatasetCache() {
-      localStorage.setItem(STORAGE_KEYS.INVOICES, JSON.stringify(dataset.invoices || []));
-      localStorage.setItem(STORAGE_KEYS.REWARDS, JSON.stringify(dataset.rewards || []));
-      localStorage.setItem(STORAGE_KEYS.PAYMENT_LEDGER, JSON.stringify(dataset.paymentLedger || []));
-      localStorage.setItem(STORAGE_KEYS.TARGETS, JSON.stringify(targets));
-      localStorage.setItem(STORAGE_KEYS.SALES_MONTHLY, JSON.stringify(salesMonthly));
-      localStorage.setItem(STORAGE_KEYS.SALES, JSON.stringify(dataset.sales || []));
-      localStorage.setItem(STORAGE_KEYS.STORES, JSON.stringify(dataset.stores || []));
-      localStorage.setItem(STORAGE_KEYS.CONSIGNMENT, JSON.stringify(dataset.consignment || []));
-      localStorage.setItem(STORAGE_KEYS.INITIALIZED, 'true');
-    }
-
-    var memoryCache = {};
-    memoryCache[STORAGE_KEYS.INVOICES] = dataset.invoices || [];
-    memoryCache[STORAGE_KEYS.REWARDS] = dataset.rewards || [];
-    memoryCache[STORAGE_KEYS.PAYMENT_LEDGER] = dataset.paymentLedger || [];
-    memoryCache[STORAGE_KEYS.TARGETS] = targets;
-    memoryCache[STORAGE_KEYS.SALES_MONTHLY] = salesMonthly;
-    memoryCache[STORAGE_KEYS.SALES] = dataset.sales || [];
-    memoryCache[STORAGE_KEYS.STORES] = dataset.stores || [];
-    memoryCache[STORAGE_KEYS.CONSIGNMENT] = dataset.consignment || [];
-
-    try {
-      writeDatasetCache();
-      volatileBackendCache = null;
-    } catch (error) {
-      var quotaExceeded = error && (
-        error.name === 'QuotaExceededError' ||
-        error.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
-        error.code === 22 ||
-        error.code === 1014
-      );
-      if (!quotaExceeded) throw error;
-
-      // Server recovery snapshots live in Supabase and do not need browser storage.
-      localStorage.removeItem(STORAGE_KEYS.SNAPSHOTS);
-      localStorage.removeItem(STORAGE_KEYS.REWARD_SNAPSHOTS);
-      try {
-        writeDatasetCache();
-        volatileBackendCache = null;
-      } catch (retryError) {
-        volatileBackendCache = memoryCache;
-        console.warn('Browser storage is full; dashboard data will use the current session cache.', retryError);
-      }
-    }
+    volatileBackendCache = {};
+    volatileBackendCache[STORAGE_KEYS.INVOICES] = dataset.invoices || [];
+    volatileBackendCache[STORAGE_KEYS.REWARDS] = dataset.rewards || [];
+    volatileBackendCache[STORAGE_KEYS.PAYMENT_LEDGER] = dataset.paymentLedger || [];
+    volatileBackendCache[STORAGE_KEYS.TARGETS] = targets;
+    volatileBackendCache[STORAGE_KEYS.SALES_MONTHLY] = salesMonthly;
+    volatileBackendCache[STORAGE_KEYS.SALES] = dataset.sales || [];
+    volatileBackendCache[STORAGE_KEYS.STORES] = dataset.stores || [];
+    volatileBackendCache[STORAGE_KEYS.CONSIGNMENT] = dataset.consignment || [];
   }
 
   function clearSession() {
@@ -748,12 +697,8 @@
     });
   }
 
-  function saveUploadWithSnapshot(newInvoices, entry, newRewards, newTargets, newPaymentLedger, newConsignment) {
-    var prepared = prepareUploadWithSnapshot(newInvoices, entry, newRewards, newTargets, newPaymentLedger, newConsignment);
-    if (!prepared.success) return prepared;
-    var previousCount = entry.previousCount;
-    finalizeUpload(entry, newInvoices, previousCount);
-    return { success: true, uploadId: prepared.uploadId };
+  function saveUploadWithSnapshot() {
+    return { success: false, reason: 'Impor master membutuhkan koneksi Supabase.' };
   }
 
   async function saveUploadWithSnapshotAsync(newInvoices, entry, newRewards, newTargets, newPaymentLedger, newConsignment, salesRoster) {
@@ -788,25 +733,7 @@
       }
     }
 
-    var previousSnapshots = localStorage.getItem(STORAGE_KEYS.SNAPSHOTS);
-    var previousRewardSnapshots = localStorage.getItem(STORAGE_KEYS.REWARD_SNAPSHOTS);
-    // Only the newest successful upload can be restored. Release older snapshots
-    // before storing another full master dataset in the browser's limited storage.
-    localStorage.removeItem(STORAGE_KEYS.SNAPSHOTS);
-    localStorage.removeItem(STORAGE_KEYS.REWARD_SNAPSHOTS);
-    function restorePreviousSnapshots() {
-      localStorage.removeItem(STORAGE_KEYS.SNAPSHOTS);
-      localStorage.removeItem(STORAGE_KEYS.REWARD_SNAPSHOTS);
-      if (previousSnapshots !== null) localStorage.setItem(STORAGE_KEYS.SNAPSHOTS, previousSnapshots);
-      if (previousRewardSnapshots !== null) localStorage.setItem(STORAGE_KEYS.REWARD_SNAPSHOTS, previousRewardSnapshots);
-    }
-    var prepared = prepareUploadWithSnapshot(newInvoices, entry, newRewards, newTargets, newPaymentLedger, newConsignment);
-    if (!prepared.success) {
-      restorePreviousSnapshots();
-      return prepared;
-    }
-    finalizeUpload(entry, newInvoices, entry.previousCount);
-    return { success: true, uploadId: prepared.uploadId };
+    return { success: false, reason: 'Impor master membutuhkan koneksi Supabase.' };
   }
 
   async function rollbackUpload(uploadId) {
