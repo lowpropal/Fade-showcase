@@ -117,15 +117,11 @@
     var rows = rawRows.map(function (row) { return Array.isArray(row) ? row.slice() : []; });
     var header = findHeader(rows, ['invoice_id']);
     if (!header) return rows;
-    if (header.indexes.sales_kpi_order == null || header.indexes.sales_kpi_pembayaran == null || header.indexes.sales_saat_ini == null) {
-      throw new Error('Invoice_Collection wajib memuat kolom Sales_KPI_Order, Sales_KPI_Pembayaran, dan Sales_Saat_Ini (PIC saat ini) secara terpisah.');
-    }
     var salesMap = buildSalesMap(salesList);
     var salesNameIndex = header.indexes.sales_saat_ini;
     var salesIdIndex = header.indexes.sales_id;
     if (salesNameIndex == null) {
-      if (salesIdIndex != null) return rows;
-      throw new Error('Kolom Sales_KPI atau Sales_Saat_Ini tidak ditemukan di Invoice_Collection.');
+      return rows;
     }
     if (salesIdIndex == null) {
       salesIdIndex = rows[header.rowIndex].length;
@@ -173,9 +169,11 @@
     if (!header) throw new Error('Header Periode, Sales, atau Target_PCS tidak ditemukan di Sales_Monthly.');
 
     var salesMap = buildSalesMap(salesList);
-    var targets = [];
-    var keys = new Set();
+    var targetsByKey = new Map();
     var issues = [];
+    var metricHeaders = ['qty_terjual', 'revenue_idr', 'terbayar_idr', 'outstanding_idr', 'invoice_count', 'client_count'];
+    var absentMetricHeaders = metricHeaders.filter(function (field) { return header.indexes[field] == null; });
+    if (absentMetricHeaders.length) issues.push('Sales_Monthly header: kolom ' + absentMetricHeaders.join(', ') + ' tidak ditemukan; nilai lama dipertahankan bila tersedia.');
     for (var i = header.rowIndex + 1; i < rawRows.length; i++) {
       var row = rawRows[i] || [];
       if (!row.some(function (value) { return String(value == null ? '' : value).trim() !== ''; })) continue;
@@ -196,17 +194,22 @@
         issues.push('baris ' + (i + 1) + ' (' + name + ', ' + period + '): Target_PCS harus berupa bilangan bulat nol atau lebih');
         continue;
       }
+      if (!targetSet) issues.push('Sales_Monthly baris ' + (i + 1) + ' (' + name + ', ' + period + '): Target_PCS kosong; target belum ditetapkan.');
       var key = salesId + '|' + period;
-      if (keys.has(key)) {
-        issues.push('baris ' + (i + 1) + ': target ganda untuk ' + name + ' pada ' + period);
-        continue;
-      }
-      keys.add(key);
+      if (targetsByKey.has(key)) issues.push('baris ' + (i + 1) + ': target ID ' + key + ' muncul lebih dari sekali; baris terakhir dipakai');
       function metric(headerName) {
         var index = header.indexes[headerName];
-        return index == null ? null : root.FADE_VALIDATOR.parseNumber(row[index]);
+        if (index == null) return null;
+        var rawValue = row[index];
+        var parsed = root.FADE_VALIDATOR.parseNumber(rawValue);
+        if (rawValue == null || String(rawValue).trim() === '') {
+          issues.push('Sales_Monthly baris ' + (i + 1) + ' (' + name + ', ' + period + '): ' + headerName.toUpperCase() + ' kosong; nilai lama dipertahankan bila tersedia.');
+        } else if (parsed == null) {
+          issues.push('Sales_Monthly baris ' + (i + 1) + ' (' + name + ', ' + period + '): ' + headerName.toUpperCase() + ' bukan angka; baris metrik perlu diperiksa.');
+        }
+        return parsed;
       }
-      targets.push({
+      targetsByKey.set(key, {
         key: key,
         target: target,
         targetSet: targetSet,
@@ -228,9 +231,22 @@
         }
       });
     }
-    if (issues.length) throw new Error('Validasi Sales_Monthly menemukan ' + issues.length + ' masalah: ' + issues.slice(0, 12).join(' | ') + (issues.length > 12 ? ' | dan ' + (issues.length - 12) + ' masalah lain.' : '.'));
-    if (!targets.length) throw new Error('Sheet Sales_Monthly tidak memuat target yang dapat diimpor.');
+    var targets = Array.from(targetsByKey.values());
+    targets.warnings = issues;
     return targets;
+  }
+
+  function preserveSalesMonthlyValues(targets, existingRows) {
+    var previousByKey = new Map((existingRows || []).map(function (row) { return [String(row.key || ''), row]; }));
+    return (targets || []).map(function (target) {
+      var previous = previousByKey.get(String(target.key || ''));
+      if (!previous || !target.data) return target;
+      var next = Object.assign({}, target, { data: Object.assign({}, target.data) });
+      ['salesType', 'qty', 'revenue', 'paid', 'outstanding', 'invoiceCount', 'clientCount'].forEach(function (field) {
+        if ((next.data[field] == null || next.data[field] === '') && previous[field] != null) next.data[field] = previous[field];
+      });
+      return next;
+    });
   }
 
   function readSheetObjects(rawRows, requiredHeaders) {
@@ -256,25 +272,166 @@
   function parseInvoiceDetails(rawRows) {
     var items = readSheetObjects(rawRows, ['invoice_id', 'sku', 'qty', 'net_idr']);
     var byInvoice = {};
+    var warnings = [];
+    var invalidInvoiceIds = new Set();
+    var fieldLabels = { invoice_id: 'Invoice_ID', sku: 'SKU', qty: 'Qty', net_idr: 'Net_IDR', sales_kpi_order: 'Sales_KPI_Order', kpi_id_qty: 'KPI_ID QTY' };
+    var header = findHeader(rawRows, ['invoice_id', 'sku', 'qty', 'net_idr']);
+    var expectedHeaders = ['invoice_id', 'tanggal_invoice', 'client_id', 'nama_toko', 'sales_saat_ini', 'jenis_transaksi', 'sku', 'nama_produk', 'kategori', 'status_baris', 'qty', 'harga_satuan_idr', 'net_idr', 'potongan_baris_idr', 'catatan', 'alokasi_diskon_faktur_idr', 'net_setelah_diskon_faktur_idr', 'sales_kpi_order', 'kpi_id_qty'];
+    var absentHeaders = expectedHeaders.filter(function (field) { return !header || header.indexes[field] == null; });
+    if (absentHeaders.length) warnings.push('Invoice_Detail header: kolom ' + absentHeaders.join(', ') + ' tidak ditemukan; detail invoice tidak ditimpa dengan nilai bawaan.');
     items.forEach(function (item) {
       var id = String(item.invoice_id || '').trim();
-      if (!id) return;
+      var missing = [];
+      ['invoice_id', 'sku', 'qty', 'net_idr'].forEach(function (field) {
+        var value = item[field];
+        if (value == null || String(value).trim() === '') missing.push(field);
+      });
+      if (!id || missing.length) {
+        warnings.push('Invoice_Detail baris ' + item._sourceRow + (id ? ' (' + id + ')' : '') + ': ' + (missing.length ? missing.map(function (field) { return fieldLabels[field]; }).join(', ') + ' kosong' : 'Invoice_ID kosong') + '; baris detail dilewati.');
+        if (id) invalidInvoiceIds.add(id);
+        return;
+      }
+      var qty = root.FADE_VALIDATOR.parseNumber(item.qty);
+      var net = root.FADE_VALIDATOR.parseNumber(item.net_idr);
+      var numericFields = ['harga_satuan_idr', 'potongan_baris_idr', 'alokasi_diskon_faktur_idr', 'net_setelah_diskon_faktur_idr'];
+      var invalidNumericFields = numericFields.filter(function (field) {
+        var value = item[field];
+        return value != null && String(value).trim() !== '' && root.FADE_VALIDATOR.parseNumber(value) == null;
+      });
+      var blankNumericFields = numericFields.filter(function (field) {
+        return header && header.indexes[field] != null && (item[field] == null || String(item[field]).trim() === '');
+      });
+      var blankAttributions = ['sales_kpi_order', 'kpi_id_qty'].filter(function (field) { return item[field] == null || String(item[field]).trim() === ''; });
+      if (absentHeaders.length || qty == null || net == null || invalidNumericFields.length || blankNumericFields.length || blankAttributions.length) {
+        var reasons = [];
+        if (qty == null || net == null) reasons.push('Qty/Net_IDR bukan angka');
+        if (invalidNumericFields.length) reasons.push(invalidNumericFields.join(', ') + ' bukan angka');
+        if (blankNumericFields.length) reasons.push(blankNumericFields.join(', ') + ' kosong');
+        if (blankAttributions.length) reasons.push(blankAttributions.map(function (field) { return fieldLabels[field]; }).join(', ') + ' kosong');
+        if (absentHeaders.length) reasons.push('header wajib ' + absentHeaders.join(', ') + ' tidak ada');
+        warnings.push('Invoice_Detail baris ' + item._sourceRow + ' (' + id + '): ' + reasons.join('; ') + '; seluruh detail invoice dipertahankan dari data lama bila tersedia.');
+        invalidInvoiceIds.add(id);
+        return;
+      }
       if (!byInvoice[id]) byInvoice[id] = [];
       byInvoice[id].push({
         sku: String(item.sku || '').trim(),
         name: String(item.nama_produk || '').trim(),
         category: String(item.kategori || '').trim(),
+        transactionType: String(item.jenis_transaksi || 'Reguler').trim(),
         status: String(item.status_baris || 'Terjual').trim(),
-        qty: Number(item.qty || 0),
-        unitPrice: Number(item.harga_satuan_idr || 0),
-        subtotal: Number(item.net_idr || 0),
-        discount: Number(item.potongan_baris_idr || 0),
+        qty: qty,
+        unitPrice: root.FADE_VALIDATOR.parseNumber(item.harga_satuan_idr),
+        subtotal: net,
+        discount: root.FADE_VALIDATOR.parseNumber(item.potongan_baris_idr),
+        invoiceDiscountAllocation: root.FADE_VALIDATOR.parseNumber(item.alokasi_diskon_faktur_idr),
+        netAfterInvoiceDiscount: root.FADE_VALIDATOR.parseNumber(item.net_setelah_diskon_faktur_idr),
+        salesKpiOrder: String(item.sales_kpi_order || '').trim(),
+        kpiIdQty: String(item.kpi_id_qty || '').trim(),
         note: String(item.catatan || '').trim(),
         sourceRow: item._sourceValues,
         sourceHeaders: item._sourceHeaders
       });
     });
+    if (absentHeaders.length) items.forEach(function (item) { var id = String(item.invoice_id || '').trim(); if (id) invalidInvoiceIds.add(id); });
+    invalidInvoiceIds.forEach(function (id) { delete byInvoice[id]; });
+    Object.defineProperties(byInvoice, {
+      warnings: { value: warnings, enumerable: false },
+      invalidInvoiceIds: { value: invalidInvoiceIds, enumerable: false }
+    });
     return byInvoice;
+  }
+
+  function parseRewardRows(rawRows) {
+    var rows = readSheetObjects(rawRows, ['reward_id']);
+    function value(item, key) { return item[key] == null ? '' : item[key]; }
+    function number(value) {
+      var parsed = Number(value);
+      if (Number.isFinite(parsed)) return parsed;
+      return Number(String(value || '').replace(/[^0-9.-]/g, '')) || 0;
+    }
+    function month(value) {
+      var raw = String(value || '').trim();
+      if (/^\d{4}-\d{2}/.test(raw)) return raw.slice(0, 7);
+      var date = root.FADE_VALIDATOR.parseDateIso(raw);
+      return date ? date.slice(0, 7) : raw;
+    }
+    var warnings = [];
+    var rewards = rows.map(function (item) {
+      var headers = (item._sourceHeaders || []).map(normalizeHeader);
+      var trackedFields = ['jumlah_invoice', 'nilai_invoice_sumber_idr', 'qty_device', 'qty_liquid', 'qty_cartridge', 'rebate_toko_idr', 'insentif_vaporista_idr', 'xtra_incentive_idr', 'total_reward_idr', 'outstanding_invoice_idr'];
+      var blankFields = trackedFields.filter(function (key) { return item[key] == null || String(item[key]).trim() === ''; });
+      var invalidFields = trackedFields.filter(function (key) { return item[key] != null && String(item[key]).trim() !== '' && root.FADE_VALIDATOR.parseNumber(item[key]) == null; });
+      if (blankFields.length) warnings.push('Client_Reward_Tracking baris ' + item._sourceRow + ': ' + blankFields.join(', ') + ' kosong; nilai ID lama dipertahankan bila tersedia, periksa nilai untuk Reward_ID baru.');
+      if (invalidFields.length) warnings.push('Client_Reward_Tracking baris ' + item._sourceRow + ': ' + invalidFields.join(', ') + ' bukan angka; nilai ID lama dipertahankan bila tersedia.');
+      var missingHeaders = ['nama_toko', 'client_id', 'bulan_invoice_sumber'].filter(function (key) { return headers.indexOf(key) < 0; });
+      if (missingHeaders.length) warnings.push('Client_Reward_Tracking header: kolom ' + missingHeaders.join(', ') + ' tidak ditemukan; baris terkait yang tidak lengkap akan dipertahankan/skipped.');
+      return {
+        rewardId: String(value(item, 'reward_id')).trim(),
+        storeName: String(value(item, 'nama_toko')).trim(),
+        primaryInvoiceId: String(value(item, 'invoice_id_utama')).trim(),
+        relatedInvoiceIds: String(value(item, 'nomor_invoice_terkait')).trim(),
+        invoiceCount: number(value(item, 'jumlah_invoice')),
+        collectionPic: String(value(item, 'pic_collection')).trim(),
+        programMonth: String(value(item, 'bulan_program')).trim(),
+        sourceInvoiceMonth: month(value(item, 'bulan_invoice_sumber')),
+        sourceInvoiceValue: number(value(item, 'nilai_invoice_sumber_idr')),
+        qtyDevice: number(value(item, 'qty_device')),
+        qtyLiquid: number(value(item, 'qty_liquid')),
+        qtyCartridge: number(value(item, 'qty_cartridge')),
+        storeRebate: number(value(item, 'rebate_toko_idr')),
+        vaporistIncentive: number(value(item, 'insentif_vaporista_idr')),
+        extraIncentive: number(value(item, 'xtra_incentive_idr')),
+        totalReward: number(value(item, 'total_reward_idr')),
+        sourceStatus: String(value(item, 'status_reward_sumber')).trim(),
+        invoiceMatchCount: value(item, 'invoice_ditemukan'),
+        outstanding: number(value(item, 'outstanding_invoice_idr')),
+        paidDate: String(value(item, 'tanggal_pelunasan')).trim(),
+        payoutSchedule: String(value(item, 'jadwal_pencairan')).trim(),
+        salesStatus: String(value(item, 'status_reward_untuk_sales')).trim(),
+        statusNote: String(value(item, 'catatan_status')).trim(),
+        payoutDate: String(value(item, 'tanggal_cair_aktual')).trim(),
+        rewardMethod: String(value(item, 'metode_reward')).trim(),
+        sourceNote: String(value(item, 'catatan_sumber')).trim(),
+        clientId: String(value(item, 'client_id')).trim(),
+        sourceRow: item._sourceValues,
+        sourceHeaders: item._sourceHeaders,
+        _sourceRowNumber: item._sourceRow,
+        _invalidFields: invalidFields
+      };
+    });
+    rewards.warnings = warnings;
+    return rewards;
+  }
+
+  function preserveRewardValues(rewards, existingRows) {
+    var previousById = new Map((existingRows || []).map(function (row) { return [String(row.rewardId || row.id || ''), row]; }));
+    var fields = {
+      nama_toko: 'storeName', invoice_id_utama: 'primaryInvoiceId', nomor_invoice_terkait: 'relatedInvoiceIds',
+      jumlah_invoice: 'invoiceCount', pic_collection: 'collectionPic', bulan_program: 'programMonth',
+      bulan_invoice_sumber: 'sourceInvoiceMonth', nilai_invoice_sumber_idr: 'sourceInvoiceValue', qty_device: 'qtyDevice',
+      qty_liquid: 'qtyLiquid', qty_cartridge: 'qtyCartridge', rebate_toko_idr: 'storeRebate',
+      insentif_vaporista_idr: 'vaporistIncentive', xtra_incentive_idr: 'extraIncentive', total_reward_idr: 'totalReward',
+      status_reward_sumber: 'sourceStatus', invoice_ditemukan: 'invoiceMatchCount', outstanding_invoice_idr: 'outstanding',
+      tanggal_pelunasan: 'paidDate', jadwal_pencairan: 'payoutSchedule', status_reward_untuk_sales: 'salesStatus',
+      catatan_status: 'statusNote', tanggal_cair_aktual: 'payoutDate', metode_reward: 'rewardMethod',
+      catatan_sumber: 'sourceNote', client_id: 'clientId'
+    };
+    var output = (rewards || []).map(function (reward) {
+      var previous = previousById.get(String(reward.rewardId || ''));
+      if (!previous) return reward;
+      var next = Object.assign({}, reward);
+      var headers = (reward.sourceHeaders || []).map(normalizeHeader);
+      Object.keys(fields).forEach(function (header) {
+        var index = headers.indexOf(header);
+        var raw = index < 0 ? '' : (reward.sourceRow || [])[index];
+        var missingOrInvalid = index < 0 || raw == null || String(raw).trim() === '' || (reward._invalidFields || []).indexOf(header) >= 0;
+        if (missingOrInvalid && previous[fields[header]] != null) next[fields[header]] = previous[fields[header]];
+      });
+      return next;
+    });
+    output.warnings = rewards && rewards.warnings ? rewards.warnings.slice() : [];
+    return output;
   }
 
   function parsePaymentLedger(ledgerRows, allocationRows, invoiceRows, invoiceDetails, salesList) {
@@ -445,7 +602,9 @@
       });
     });
     var salesIssues = [];
-    var parsedRows = rows.map(function (row) {
+    var rowIssues = [];
+    var parsedById = new Map();
+    rows.forEach(function (row) {
       var clientId = String(row.client_id || '').trim();
       var sku = String(row.sku || '').trim();
       var salesName = String(row.sales_saat_ini || '').trim();
@@ -454,9 +613,12 @@
       var unassignedNoSales = normalizeName(salesName) === 'no sales';
       var missingSales = !salesName && !unassignedTemporaryStore;
       var unmappedSales = !!salesName && !salesId && !unassignedTemporaryStore && !unassignedNoSales;
-      if (missingSales || (unmappedSales && !options.allowUnmappedSales)) {
-        salesIssues.push('baris ' + row._sourceRow + ' (' + clientId + '): kolom "Sales_Saat_Ini_PIC" berisi PIC "' + (salesName || '(kosong)') + '" yang belum cocok dengan akun Sales');
-        return null;
+      if (missingSales || unmappedSales) {
+        salesIssues.push('baris ' + row._sourceRow + ' (' + clientId + '): PIC "' + (salesName || '(kosong)') + '" belum terhubung ke akun Sales');
+      }
+      if (!clientId || !sku || !String(row.nama_toko || '').trim()) {
+        rowIssues.push('Consignment_Saldo baris ' + row._sourceRow + ': Client_ID, SKU, atau Nama_Toko kosong; baris dilewati');
+        return;
       }
       var quantities = [row.qty_titip, row.qty_terbayar, row.qty_retur_rusak, row.qty_sisa];
       if (quantities.some(function (value) {
@@ -464,20 +626,26 @@
         var parsed = root.FADE_VALIDATOR.parseNumber(value);
         return parsed == null || !Number.isInteger(parsed) || parsed < 0;
       })) {
-        throw new Error('Consignment_Saldo baris ' + row._sourceRow + ': Qty_Titip, Qty_Terbayar, Qty_Retur_Rusak, dan Qty_Sisa harus berupa bilangan bulat nol atau lebih.');
+        rowIssues.push('Consignment_Saldo baris ' + row._sourceRow + ': nilai QTY bukan bilangan bulat nol atau lebih; baris dilewati');
+        return;
       }
       var physicalQty = row.qty_hitung_fisik == null || String(row.qty_hitung_fisik).trim() === '' ? null : root.FADE_VALIDATOR.parseNumber(row.qty_hitung_fisik);
       if (physicalQty != null && (!Number.isInteger(physicalQty) || physicalQty < 0)) {
-        throw new Error('Consignment_Saldo baris ' + row._sourceRow + ': Qty_Hitung_Fisik harus berupa bilangan bulat nol atau lebih.');
+        rowIssues.push('Consignment_Saldo baris ' + row._sourceRow + ': Qty_Hitung_Fisik bukan bilangan bulat nol atau lebih; baris dilewati');
+        return;
       }
       var remainingValue = row.subtotal_sisa_idr == null || String(row.subtotal_sisa_idr).trim() === '' ? 0 : root.FADE_VALIDATOR.parseNumber(row.subtotal_sisa_idr);
       if (remainingValue == null || remainingValue < 0) {
-        throw new Error('Consignment_Saldo baris ' + row._sourceRow + ': Subtotal_Sisa_IDR harus berupa angka nol atau lebih.');
+        rowIssues.push('Consignment_Saldo baris ' + row._sourceRow + ': Subtotal_Sisa_IDR bukan angka nol atau lebih; baris dilewati');
+        return;
       }
       var storeSummary = storeSummaryByClient.get(clientId) || {};
-      return {
-        id: clientId + ':' + sku + ':' + row._sourceRow,
+      var record = {
+        id: clientId + ':' + sku,
         _sourceRow: row._sourceRow,
+        _missingFields: Object.keys(row).filter(function (key) {
+          return key.charAt(0) !== '_' && (row[key] == null || String(row[key]).trim() === '');
+        }),
         clientId: clientId,
         storeName: String(row.nama_toko || '').trim(),
         salesName: unassignedTemporaryStore || unassignedNoSales || unmappedSales ? 'Belum ditentukan' : (salesName.toLocaleLowerCase('id-ID') === 'roland' ? 'Ronald' : salesName),
@@ -511,8 +679,11 @@
         temporaryStoreId: /^(?:TMP|TEMP)[-_]/i.test(clientId),
         source: 'FADE_Master_Consignment_FINAL'
       };
-    }).filter(function (row) { return row && row.clientId && row.sku && row.storeName; });
-    if (salesIssues.length) throw new Error('Validasi PIC Consignment_Saldo menemukan ' + salesIssues.length + ' masalah: ' + salesIssues.slice(0, 10).join(' | ') + (salesIssues.length > 10 ? ' | dan ' + (salesIssues.length - 10) + ' masalah lain.' : '.'));
+      if (parsedById.has(record.id)) rowIssues.push('Consignment_Saldo baris ' + row._sourceRow + ': ID ' + record.id + ' berulang; baris terakhir dipakai');
+      parsedById.set(record.id, record);
+    });
+    var parsedRows = Array.from(parsedById.values());
+    parsedRows.warnings = salesIssues.concat(rowIssues);
     return parsedRows;
   }
 
@@ -580,7 +751,10 @@
     buildSalesRoster: buildSalesRoster,
     prepareInvoiceRows: prepareInvoiceRows,
     parseSalesTargets: parseSalesTargets,
+    preserveSalesMonthlyValues: preserveSalesMonthlyValues,
     parseInvoiceDetails: parseInvoiceDetails,
+    parseRewardRows: parseRewardRows,
+    preserveRewardValues: preserveRewardValues,
     parsePaymentLedger: parsePaymentLedger,
     parseProductSummary: parseProductSummary,
     parseConsignmentBalances: parseConsignmentBalances,

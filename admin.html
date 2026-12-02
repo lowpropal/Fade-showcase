@@ -1203,9 +1203,9 @@
   <!-- ==================================================================== -->
   <!-- 6. ENGINE & APPLICATION CONTROLLER                                   -->
   <!-- ==================================================================== -->
-  <script src="./assets/js/engine/validator.js?v=20261201c"></script>
-  <script src="./assets/js/engine/excel-importer.js?v=20261126f"></script>
-  <script src="./assets/js/engine/master-data-importer.js?v=20261202c"></script>
+  <script src="./assets/js/engine/validator.js?v=20261202d"></script>
+  <script src="./assets/js/engine/excel-importer.js?v=20261202e"></script>
+  <script src="./assets/js/engine/master-data-importer.js?v=20261202e"></script>
   <script src="./assets/js/engine/business-engine.js?v=20261201b"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="./assets/js/store.js?v=20261202-storage"></script>
@@ -3004,24 +3004,97 @@
         defectsContainer.classList.add('hidden');
 
         try {
+          var importWarnings = [];
           var workbookRows = await FADE_XLSX_READER.parseXlsxWorkbook(file);
           var salesRoster = FADE_MASTER_IMPORTER.buildSalesRoster(workbookRows, FADE_STORE.getSalesList());
-          var rawRows = workbookRows.Invoice_Collection || workbookRows.Sheet1 || workbookRows[Object.keys(workbookRows)[0]];
+          var hasInvoiceSheet = Array.isArray(workbookRows.Invoice_Collection);
+          var rawRows = hasInvoiceSheet ? workbookRows.Invoice_Collection : [];
+          if (!hasInvoiceSheet) importWarnings.push({ row: '', kind: 'Invoice_Collection', detail: 'Sheet tidak ditemukan; invoice yang sudah tersimpan dipertahankan.' });
           var sourceInvoiceRows = rawRows;
-          rawRows = FADE_MASTER_IMPORTER.prepareInvoiceRows(rawRows, salesRoster);
-          var newTargets = Array.isArray(workbookRows.Sales_Monthly)
-            ? FADE_MASTER_IMPORTER.parseSalesTargets(workbookRows.Sales_Monthly, salesRoster)
-            : null;
+          if (hasInvoiceSheet) {
+            try { rawRows = FADE_MASTER_IMPORTER.prepareInvoiceRows(rawRows, salesRoster); }
+            catch (invoiceSchemaError) {
+              importWarnings.push({ row: '', kind: 'Invoice_Collection', detail: invoiceSchemaError.message + ' Data invoice sebelumnya dipertahankan.' });
+              hasInvoiceSheet = false;
+              rawRows = [];
+            }
+          }
+          var newTargets = null;
+          if (Array.isArray(workbookRows.Sales_Monthly)) {
+            try { newTargets = FADE_MASTER_IMPORTER.parseSalesTargets(workbookRows.Sales_Monthly, salesRoster); }
+            catch (targetError) { importWarnings.push({ row: '', kind: 'Sales_Monthly', detail: targetError.message + ' Data sebelumnya dipertahankan.' }); }
+          }
+          if (newTargets && newTargets.warnings) importWarnings = importWarnings.concat(newTargets.warnings.map(function (warning) {
+            var rowMatch = String(warning).match(/\bbaris\s+(\d+)/i);
+            return { row: rowMatch ? rowMatch[1] : '', kind: 'Sales_Monthly', detail: warning };
+          }));
+          if (newTargets && newTargets.length) {
+            newTargets = FADE_MASTER_IMPORTER.preserveSalesMonthlyValues(newTargets, FADE_STORE.getSalesMonthlyMetrics());
+          }
+          if (Array.isArray(workbookRows.Sales_Monthly) && newTargets && !newTargets.length) {
+            importWarnings.push({ row: '', kind: 'Sales_Monthly', detail: 'Tidak ada baris target valid; nilai sebelumnya dipertahankan.' });
+            newTargets = null;
+          }
+          if (!Array.isArray(workbookRows.Sales_Monthly)) importWarnings.push({ row: '', kind: 'Sales_Monthly', detail: 'Sheet tidak ditemukan; target dan rekap sebelumnya dipertahankan.' });
+          if (!Array.isArray(workbookRows.Invoice_Detail)) importWarnings.push({ row: '', kind: 'Invoice_Detail', detail: 'Sheet tidak ditemukan; rincian produk yang sudah tersimpan dipertahankan.' });
+          if (!Array.isArray(workbookRows.Client_Reward_Tracking)) importWarnings.push({ row: '', kind: 'Client_Reward_Tracking', detail: 'Sheet tidak ditemukan; data reward sebelumnya dipertahankan.' });
+          else if (workbookRows.Client_Reward_Tracking.length <= 1) importWarnings.push({ row: '', kind: 'Client_Reward_Tracking', detail: 'Tidak ada baris reward; data reward sebelumnya dipertahankan.' });
+          if (!Array.isArray(workbookRows.Consignment_Saldo)) importWarnings.push({ row: '', kind: 'Consignment_Saldo', detail: 'Sheet tidak ditemukan; saldo Consignment sebelumnya dipertahankan.' });
           var newConsignment = null;
           var unassignedConsignmentRows = [];
           if (Array.isArray(workbookRows.Consignment_Saldo)) {
-            newConsignment = FADE_MASTER_IMPORTER.parseConsignmentBalances(
-              workbookRows.Consignment_Saldo,
-              salesRoster,
-              workbookRows.Ringkasan_Toko,
-              { allowUnmappedSales: true }
-            );
-            if (!newConsignment.length) throw new Error('Sheet Consignment_Saldo tidak memuat baris saldo.');
+            try {
+              newConsignment = FADE_MASTER_IMPORTER.parseConsignmentBalances(
+                workbookRows.Consignment_Saldo,
+                salesRoster,
+                workbookRows.Ringkasan_Toko,
+                { allowUnmappedSales: true }
+              );
+            } catch (consignmentError) {
+              importWarnings.push({ row: '', kind: 'Consignment_Saldo', detail: consignmentError.message + ' Data sebelumnya dipertahankan.' });
+              newConsignment = null;
+            }
+          }
+          if (newConsignment) {
+            if (newConsignment.warnings) importWarnings = importWarnings.concat(newConsignment.warnings.map(function (warning) {
+              var rowMatch = String(warning).match(/\bbaris\s+(\d+)/i);
+              return { row: rowMatch ? rowMatch[1] : '', kind: 'Consignment_Saldo', detail: warning };
+            }));
+            if (!newConsignment.length) {
+              importWarnings.push({ row: '', kind: 'Consignment_Saldo', detail: 'Tidak ada baris saldo valid; nilai sebelumnya dipertahankan.' });
+              newConsignment = null;
+            }
+          }
+          if (newConsignment) {
+            var previousConsignmentById = new Map(FADE_STORE.getConsignmentBalances().map(function (row) { return [String(row.id || ''), row]; }));
+            var consignmentFields = {
+              nama_toko: 'storeName', sales_saat_ini: 'salesName', nama_produk: 'productName', kategori: 'category',
+              qty_titip: 'qtyConsigned', qty_terbayar: 'qtyPaid', qty_retur_rusak: 'qtyReturned', qty_sisa: 'qtyRemaining',
+              subtotal_sisa_idr: 'remainingValue', qty_hitung_fisik: 'physicalQty', status_stok: 'stockStatus', status_bayar: 'storePaymentStatus'
+            };
+            var incompleteConsignmentRows = [];
+            var preservedConsignmentBlanks = 0;
+            newConsignment = newConsignment.map(function (row) {
+              var previous = previousConsignmentById.get(String(row.id || ''));
+              (row._missingFields || []).forEach(function (field) {
+                var property = consignmentFields[field];
+                if (!property) return;
+                if (previous && previous[property] != null) {
+                  row[property] = previous[property];
+                  preservedConsignmentBlanks += 1;
+                }
+                incompleteConsignmentRows.push({ row: row._sourceRow, field: field, id: row.id });
+              });
+              if (!previous) return row;
+              if ((row._missingFields || []).indexOf('sales_saat_ini') >= 0) row.salesId = previous.salesId || null;
+              return row;
+            });
+            if (incompleteConsignmentRows.length) {
+              var incompleteConsignmentFields = Array.from(new Set(incompleteConsignmentRows.map(function (entry) { return entry.field; })));
+              var incompleteConsignmentSample = incompleteConsignmentRows.slice(0, 10).map(function (entry) { return 'baris ' + entry.row + ' ' + entry.id; }).join(', ');
+              var consignmentBlanksWithoutPrior = incompleteConsignmentRows.length - preservedConsignmentBlanks;
+              importWarnings.push({ row: incompleteConsignmentRows.slice(0, 10).map(function (entry) { return entry.row; }).join(', ') + (incompleteConsignmentRows.length > 10 ? ', …' : ''), kind: 'Consignment_Saldo', detail: incompleteConsignmentRows.length + ' nilai kosong (' + incompleteConsignmentFields.join(', ') + '); ' + preservedConsignmentBlanks + ' memakai nilai lama dan ' + consignmentBlanksWithoutPrior + ' belum memiliki nilai lama. Contoh: ' + incompleteConsignmentSample + '.' });
+            }
             unassignedConsignmentRows = newConsignment.filter(function (row) { return !row.salesId; });
             if (unassignedConsignmentRows.length) {
               var unassignedSalesNames = Array.from(new Set(unassignedConsignmentRows.map(function (row) { return row.sourceSalesName || 'No Sales'; })));
@@ -3034,7 +3107,28 @@
           }
           var uploadDate = new Date();
           var uploadCutoff = uploadDate.getFullYear() + '-' + String(uploadDate.getMonth() + 1).padStart(2, '0') + '-' + String(uploadDate.getDate()).padStart(2, '0');
-          var result = FADE_IMPORTER.processParsedRows(rawRows, { cutoff: uploadCutoff });
+          var existingInvoiceIds = FADE_STORE.getInvoices().map(function (invoice) { return String(invoice.id || invoice.invoice_id || ''); });
+          var result = FADE_IMPORTER.processParsedRows(rawRows, { cutoff: uploadCutoff, allowPartial: true, existingInvoiceIds: existingInvoiceIds });
+          if (hasInvoiceSheet && !(result.records || []).length) {
+            importWarnings.push({ row: '', kind: 'Invoice_Collection', detail: 'Sheet tidak memiliki baris invoice yang dapat dibaca; data invoice sebelumnya dipertahankan.' });
+          }
+          (result.schemaWarnings || []).forEach(function (warning) { importWarnings.push({ row: '', kind: 'Invoice_Collection', detail: warning }); });
+          if (result.error && hasInvoiceSheet) importWarnings.push({ row: '', kind: 'Invoice_Collection', detail: result.error + ' Data invoice sebelumnya dipertahankan.' });
+          (result.duplicateInvoiceIds || []).forEach(function (duplicate) {
+            importWarnings.push({ row: duplicate.keptRow, kind: 'Invoice_ID ganda', detail: duplicate.invoiceId + ' muncul di baris ' + duplicate.replacedRow + ' dan ' + duplicate.keptRow + '; baris terakhir dipakai.' });
+          });
+          (result.records || []).filter(function (record) { return !record._isValid; }).forEach(function (record) {
+            importWarnings.push({ row: record._excelRow, kind: 'Invoice dilewati', detail: (record._errors || []).map(function (issue) { return issue.message; }).join('; ') });
+          });
+          var incompleteInvoices = (result.records || []).filter(function (record) {
+            return record._isValid && (record._missingFields || []).some(function (field) {
+              return ['invoice_date', 'store_id', 'store_name', 'sales_historis', 'sales_saat_ini', 'sales_kpi_order', 'sales_kpi_pembayaran', 'qty', 'unit_price_idr', 'invoice_total_idr', 'paid_total_idr', 'other_settlement_idr', 'outstanding_idr', 'due_date', 'last_payment_date'].indexOf(field) >= 0;
+            });
+          });
+          if (incompleteInvoices.length) {
+            var blankInvoiceFields = Array.from(new Set([].concat.apply([], incompleteInvoices.map(function (record) { return record._missingFields || []; }))));
+            importWarnings.push({ row: incompleteInvoices.slice(0, 10).map(function (record) { return record._excelRow; }).join(', ') + (incompleteInvoices.length > 10 ? ', …' : ''), kind: 'Invoice_Collection', detail: incompleteInvoices.length + ' baris memiliki kolom kosong (' + blankInvoiceFields.join(', ') + '); nilai lama pada Invoice_ID yang sama dipertahankan bila tersedia.' });
+          }
           var invoiceHeader = sourceInvoiceRows[result.headerRowIndex] || [];
           var invoiceIdColumn = invoiceHeader.findIndex(function (header) {
             return String(header || '').toLowerCase().replace(/\([^)]*\)/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') === 'invoice_id';
@@ -3045,83 +3139,89 @@
             if (id) sourceInvoiceRowsById.set(id, row);
           });
 
-          if (result.success && result.isClean) {
-            var invoiceDetails = Array.isArray(workbookRows.Invoice_Detail)
-              ? FADE_MASTER_IMPORTER.parseInvoiceDetails(workbookRows.Invoice_Detail)
-              : {};
+          var hasOtherMasterSheet = ['Invoice_Detail', 'Sales_Monthly', 'Client_Reward_Tracking', 'Consignment_Saldo'].some(function (sheetName) { return Array.isArray(workbookRows[sheetName]); });
+          if (result.success || hasOtherMasterSheet) {
+            var invoiceDetails = {};
+            if (Array.isArray(workbookRows.Invoice_Detail)) {
+              try {
+                invoiceDetails = FADE_MASTER_IMPORTER.parseInvoiceDetails(workbookRows.Invoice_Detail);
+                (invoiceDetails.warnings || []).forEach(function (warning) {
+                  var rowMatch = String(warning).match(/\bbaris\s+(\d+)/i);
+                  importWarnings.push({ row: rowMatch ? rowMatch[1] : '', kind: 'Invoice_Detail', detail: warning });
+                });
+              }
+              catch (detailError) { importWarnings.push({ row: '', kind: 'Invoice_Detail', detail: detailError.message + ' Rincian produk sebelumnya dipertahankan.' }); }
+            }
+            if (Array.isArray(workbookRows.Invoice_Detail)) {
+              var detailInvoiceIds = new Set(Object.keys(invoiceDetails));
+              var missingDetailInvoices = result.records.filter(function (record) { return record._isValid && !detailInvoiceIds.has(record.invoice_id); });
+              if (missingDetailInvoices.length) importWarnings.push({ row: '', kind: 'Invoice_Detail', detail: missingDetailInvoices.length + ' invoice valid tidak memiliki baris detail produk; detail yang sudah tersimpan dipertahankan.' });
+            }
             var paymentLedgerRows = workbookRows.Payment_Ledger;
             var allocationRows = workbookRows.Payment_Ledger_Allocation;
-            if (!Array.isArray(paymentLedgerRows) && FADE_STORE.getPaymentLedger().length) {
-              throw new Error('File tidak memuat sheet Payment_Ledger, sementara transaksi ledger sudah tersimpan. Sertakan sheet tersebut agar unggahan tidak meninggalkan data pembayaran lama yang tidak cocok dengan invoice terbaru.');
-            }
             if (Array.isArray(allocationRows) && !Array.isArray(paymentLedgerRows)) {
-              throw new Error('Payment_Ledger_Allocation tidak dapat diimpor tanpa sheet Payment_Ledger.');
+              importWarnings.push({ row: '', kind: 'Payment_Ledger_Allocation', detail: 'Sheet ini tidak dapat dibaca tanpa Payment_Ledger; data pembayaran sebelumnya dipertahankan.' });
             }
-            var newPaymentLedger = Array.isArray(paymentLedgerRows)
-              ? FADE_MASTER_IMPORTER.parsePaymentLedger(paymentLedgerRows, allocationRows, rawRows, invoiceDetails, salesRoster)
-              : null;
+            var newPaymentLedger = null;
+            if (Array.isArray(paymentLedgerRows)) {
+              try { newPaymentLedger = FADE_MASTER_IMPORTER.parsePaymentLedger(paymentLedgerRows, allocationRows, rawRows, invoiceDetails, salesRoster); }
+              catch (paymentError) { importWarnings.push({ row: '', kind: 'Payment_Ledger', detail: paymentError.message + ' Data pembayaran sebelumnya dipertahankan.' }); }
+            } else if (FADE_STORE.getPaymentLedger().length) {
+              importWarnings.push({ row: '', kind: 'Payment_Ledger', detail: 'Sheet tidak ditemukan; transaksi pembayaran sebelumnya dipertahankan.' });
+            }
             var rewardRows = workbookRows.Client_Reward_Tracking;
             var newRewards = null;
             var rewardReferenceIssues = [];
             var rewardReferenceRepairs = [];
             if (Array.isArray(rewardRows) && rewardRows.length > 1) {
-              var rewardHeaders = (rewardRows[0] || []).map(function (h) { return String(h || '').trim().toLowerCase(); });
-              function rewardValue(row, key) {
-                var idx = rewardHeaders.indexOf(key.toLowerCase());
-                return idx >= 0 ? row[idx] : '';
+              try {
+                newRewards = FADE_MASTER_IMPORTER.parseRewardRows(rewardRows);
+                (newRewards.warnings || []).forEach(function (warning) {
+                  var rowMatch = String(warning).match(/\bbaris\s+(\d+)/i);
+                  importWarnings.push({ row: rowMatch ? rowMatch[1] : '', kind: 'Client_Reward_Tracking', detail: warning });
+                });
+              } catch (rewardError) {
+                importWarnings.push({ row: '', kind: 'Client_Reward_Tracking', detail: rewardError.message + ' Data reward sebelumnya dipertahankan.' });
+                newRewards = null;
               }
-              function rewardNumber(value) {
-                var parsed = Number(value);
-                if (Number.isFinite(parsed)) return parsed;
-                return Number(String(value || '').replace(/[^0-9.-]/g, '')) || 0;
-              }
-              function rewardMonth(value) {
-                var raw = String(value || '').trim();
-                if (/^\d{4}-\d{2}/.test(raw)) return raw.slice(0, 7);
-                var date = FADE_VALIDATOR.parseDateIso(raw);
-                return date ? date.slice(0, 7) : raw;
-              }
-              newRewards = rewardRows.slice(1).filter(function (row) {
-                return row && row.some(function (cell) { return String(cell || '').trim() !== ''; });
-              }).map(function (row) {
-                return {
-                  rewardId: String(rewardValue(row, 'Reward_ID') || '').trim(),
-                  storeName: String(rewardValue(row, 'Nama_Toko') || '').trim(),
-                  primaryInvoiceId: String(rewardValue(row, 'Invoice_ID_Utama') || '').trim(),
-                  relatedInvoiceIds: String(rewardValue(row, 'Nomor_Invoice_Terkait') || '').trim(),
-                  invoiceCount: rewardNumber(rewardValue(row, 'Jumlah_Invoice')),
-                  collectionPic: String(rewardValue(row, 'PIC_Collection') || '').trim(),
-                  programMonth: String(rewardValue(row, 'Bulan_Program') || '').trim(),
-                  sourceInvoiceMonth: rewardMonth(rewardValue(row, 'Bulan_Invoice_Sumber')),
-                  sourceInvoiceValue: rewardNumber(rewardValue(row, 'Nilai_Invoice_Sumber_IDR')),
-                  qtyDevice: rewardNumber(rewardValue(row, 'Qty_Device')),
-                  qtyLiquid: rewardNumber(rewardValue(row, 'Qty_Liquid')),
-                  qtyCartridge: rewardNumber(rewardValue(row, 'Qty_Cartridge')),
-                  storeRebate: rewardNumber(rewardValue(row, 'Rebate_Toko_IDR')),
-                  vaporistIncentive: rewardNumber(rewardValue(row, 'Insentif_Vaporista_IDR')),
-                  extraIncentive: rewardNumber(rewardValue(row, 'Xtra_Incentive_IDR')),
-                  totalReward: rewardNumber(rewardValue(row, 'Total_Reward_IDR')),
-                  sourceStatus: String(rewardValue(row, 'Status_Reward_Sumber') || '').trim(),
-                  invoiceMatchCount: rewardValue(row, 'Invoice_Ditemukan'),
-                  outstanding: rewardNumber(rewardValue(row, 'Outstanding_Invoice_IDR')),
-                  paidDate: String(rewardValue(row, 'Tanggal_Pelunasan') || '').trim(),
-                  payoutSchedule: String(rewardValue(row, 'Jadwal_Pencairan') || '').trim(),
-                  salesStatus: String(rewardValue(row, 'Status_Reward_Untuk_Sales') || '').trim(),
-                  statusNote: String(rewardValue(row, 'Catatan_Status') || '').trim(),
-                  payoutDate: String(rewardValue(row, 'Tanggal_Cair_Aktual') || '').trim(),
-                  rewardMethod: String(rewardValue(row, 'Metode_Reward') || '').trim(),
-                  sourceNote: String(rewardValue(row, 'Catatan_Sumber') || '').trim(),
-                  clientId: String(rewardValue(row, 'Client_ID') || '').trim(),
-                  sourceRow: row.slice(),
-                  sourceHeaders: (rewardRows[0] || []).slice()
-                };
+            }
+            if (newRewards) {
+              newRewards = FADE_MASTER_IMPORTER.preserveRewardValues(newRewards, FADE_STORE.getRewards());
+              var rewardRowsById = new Map();
+              newRewards = newRewards.filter(function (reward) {
+                var rowNumber = reward._sourceRowNumber;
+                if (!reward.rewardId || !reward.storeName || !reward.clientId || !/^\d{4}-\d{2}$/.test(reward.sourceInvoiceMonth)) {
+                  importWarnings.push({ row: rowNumber, kind: 'Reward dilewati', detail: 'Reward_ID, nama toko, Client_ID, atau bulan invoice sumber kosong/tidak valid.' });
+                  return false;
+                }
+                if (rewardRowsById.has(reward.rewardId)) importWarnings.push({ row: rowNumber, kind: 'Reward_ID ganda', detail: reward.rewardId + ' muncul lebih dari sekali; baris terakhir dipakai.' });
+                rewardRowsById.set(reward.rewardId, reward);
+                return true;
               });
-              if (newRewards.some(function (reward) { return !reward.rewardId || !reward.storeName || !reward.clientId || !/^\d{4}-\d{2}$/.test(reward.sourceInvoiceMonth); })) {
-                throw new Error('Sheet Client_Reward_Tracking memiliki Reward_ID, toko, Client_ID, atau bulan invoice sumber yang tidak valid.');
+              newRewards = Array.from(rewardRowsById.values());
+              if (!newRewards.length) {
+                importWarnings.push({ row: '', kind: 'Client_Reward_Tracking', detail: 'Tidak ada Reward_ID valid; data reward sebelumnya dipertahankan.' });
+                newRewards = null;
               }
-              rewardReferenceIssues = FADE_MASTER_IMPORTER.validateRewardInvoiceReferences(newRewards, result.records.map(function (record) { return record.invoice_id; }));
+            }
+            if (newRewards) {
+              var validInvoiceRecords = result.records.filter(function (record) { return record._isValid; });
+              var invoiceRecordsById = new Map(FADE_STORE.getInvoices().map(function (invoice) {
+                return [String(invoice.id || invoice.invoice_id || ''), {
+                  invoice_id: String(invoice.id || invoice.invoice_id || ''),
+                  store_id: invoice.storeId || invoice.store_id || invoice.clientId || invoice.client_id || '',
+                  store_name: invoice.storeName || invoice.store_name || '',
+                  invoice_date: invoice.date || invoice.invoice_date || '',
+                  invoice_total_idr: Number(invoice.invoiceTotal || invoice.invoice_total || 0)
+                }];
+              }).filter(function (entry) { return !!entry[0]; }));
+              validInvoiceRecords.forEach(function (record) {
+                invoiceRecordsById.set(String(record.invoice_id), record);
+              });
+              var referenceInvoices = Array.from(invoiceRecordsById.values());
+              rewardReferenceIssues = FADE_MASTER_IMPORTER.validateRewardInvoiceReferences(newRewards, new Set(referenceInvoices.map(function (record) { return record.invoice_id; })));
               if (rewardReferenceIssues.length) {
-                var repairSuggestions = FADE_MASTER_IMPORTER.suggestRewardInvoiceReferenceRepairs(newRewards, result.records, rewardReferenceIssues);
+                var repairSuggestions = FADE_MASTER_IMPORTER.suggestRewardInvoiceReferenceRepairs(newRewards, referenceInvoices, rewardReferenceIssues);
                 var suggestedRepairs = repairSuggestions.filter(function (issue) { return !!issue.suggestedInvoiceId; });
                 var unresolvedRewardReferences = repairSuggestions.filter(function (issue) { return !issue.suggestedInvoiceId; });
                 var rewardReferenceSummary = repairSuggestions.slice(0, 5).map(function (issue) {
@@ -3147,47 +3247,57 @@
               }
             }
             var newInvoices = result.records.map(function (r) {
+              if (!r._isValid) return null;
               var sourceInvoiceRow = sourceInvoiceRowsById.get(String(r.invoice_id));
+              var existingInvoice = FADE_STORE.getInvoices().find(function (invoice) { return String(invoice.id || invoice.invoice_id || '') === String(r.invoice_id); });
+              var missingFields = new Set(r._missingFields || []);
+              function keepPrevious(field, value) {
+                return missingFields.has(field) && existingInvoice ? value : undefined;
+              }
               var productItems = invoiceDetails[r.invoice_id] && invoiceDetails[r.invoice_id].length
                 ? invoiceDetails[r.invoice_id]
-                : FADE_MASTER_IMPORTER.parseProductSummary(r.product_name);
+                : (existingInvoice && existingInvoice.productItems
+                  ? existingInvoice.productItems
+                  : FADE_MASTER_IMPORTER.parseProductSummary(r.product_name));
               var productText = productItems.map(function (item) {
                 return [item.sku ? item.sku + ' ' + (item.name || '') : item.name, item.status, 'qty ' + item.qty, '@Rp ' + Number(item.unitPrice || 0).toLocaleString('id-ID'), 'net Rp ' + Number(item.subtotal || 0).toLocaleString('id-ID')].join(' | ');
               }).join('; ') || String(r.product_name || '');
               return {
                 id: r.invoice_id,
-                date: r.invoice_date,
-                storeId: r.store_id,
-                storeName: r.store_name,
-                salesId: r.sales_id,
-                salesName: r.sales_saat_ini || r.sales_name,
-                salesKpi: r.sales_name,
-                salesKpiOrder: r.sales_kpi_order || r.sales_name,
-                salesKpiPembayaran: r.sales_kpi_pembayaran,
-                picPerformance: r.sales_performance || r.sales_name,
-                salesHistoris: r.sales_historis,
-                salesSaatIni: r.sales_saat_ini || r.sales_name,
-                productName: r.product_name || 'FADE Pod Kit 2ml',
+                date: keepPrevious('invoice_date', existingInvoice && existingInvoice.date) || r.invoice_date,
+                storeId: keepPrevious('store_id', existingInvoice && existingInvoice.storeId) || r.store_id,
+                storeName: keepPrevious('store_name', existingInvoice && existingInvoice.storeName) || r.store_name,
+                salesId: keepPrevious('sales_saat_ini', existingInvoice && existingInvoice.salesId) || r.sales_id,
+                salesName: keepPrevious('sales_saat_ini', existingInvoice && existingInvoice.salesName) || r.sales_saat_ini || r.sales_name,
+                salesKpi: keepPrevious('sales_kpi_order', existingInvoice && existingInvoice.salesKpi) || r.sales_name,
+                salesKpiOrder: keepPrevious('sales_kpi_order', existingInvoice && existingInvoice.salesKpiOrder) || r.sales_kpi_order || r.sales_name,
+                salesKpiPembayaran: keepPrevious('sales_kpi_pembayaran', existingInvoice && existingInvoice.salesKpiPembayaran) || r.sales_kpi_pembayaran,
+                picPerformance: keepPrevious('sales_performance', existingInvoice && existingInvoice.picPerformance) || r.sales_performance || r.sales_name,
+                salesHistoris: keepPrevious('sales_historis', existingInvoice && existingInvoice.salesHistoris) || r.sales_historis,
+                salesSaatIni: keepPrevious('sales_saat_ini', existingInvoice && existingInvoice.salesSaatIni) || r.sales_saat_ini || r.sales_name,
+                productName: keepPrevious('product_name', existingInvoice && existingInvoice.productName) || r.product_name || 'FADE Pod Kit 2ml',
                 productItems: productItems,
                 rincianProduk: productText,
-                qty: r.qty,
-                qtyGratis: r.qty_free,
+                qty: keepPrevious('qty', existingInvoice && existingInvoice.qty) ?? r.qty,
+                qtyGratis: keepPrevious('qty_free', existingInvoice && existingInvoice.qtyGratis) ?? r.qty_free,
                 jenisPartner: r.partner_type,
                 statusAkun: r.account_status,
-                unitPrice: r.unit_price_idr,
-                invoiceTotal: r.invoice_total_idr,
-                dueDate: r.due_date,
-                paidTotal: r.paid_total_idr,
-                otherSettlement: r.other_settlement_idr,
-                outstanding: r.outstanding_idr,
-                lastPaymentDate: r.last_payment_date,
-                status: r.payment_status,
+                unitPrice: keepPrevious('unit_price_idr', existingInvoice && existingInvoice.unitPrice) ?? r.unit_price_idr,
+                invoiceTotal: keepPrevious('invoice_total_idr', existingInvoice && existingInvoice.invoiceTotal) ?? r.invoice_total_idr,
+                dueDate: keepPrevious('due_date', existingInvoice && existingInvoice.dueDate) ?? r.due_date,
+                paidTotal: keepPrevious('paid_total_idr', existingInvoice && existingInvoice.paidTotal) ?? r.paid_total_idr,
+                otherSettlement: keepPrevious('other_settlement_idr', existingInvoice && existingInvoice.otherSettlement) ?? r.other_settlement_idr,
+                outstanding: keepPrevious('outstanding_idr', existingInvoice && existingInvoice.outstanding) ?? r.outstanding_idr,
+                lastPaymentDate: keepPrevious('last_payment_date', existingInvoice && existingInvoice.lastPaymentDate) ?? r.last_payment_date,
+                status: keepPrevious('payment_status', existingInvoice && existingInvoice.status) || r.payment_status,
                 sourceRow: sourceInvoiceRow ? sourceInvoiceRow.slice() : null,
                 sourceHeaders: invoiceHeader.slice()
               };
-            });
+            }).filter(Boolean);
 
-            var unassignedConsignmentSales = Array.from(new Set(unassignedConsignmentRows.map(function (row) { return row.sourceSalesName || 'No Sales'; })));
+            if (!newInvoices.length && !newTargets && !newRewards && !newConsignment && !newPaymentLedger) throw new Error('Tidak ada baris master valid yang dapat diperbarui. Data sebelumnya tetap dipertahankan.');
+
+              var unassignedConsignmentSales = Array.from(new Set(unassignedConsignmentRows.map(function (row) { return row.sourceSalesName || 'No Sales'; })));
             var uploadId = 'upl_' + Date.now();
             var uploadResult = await FADE_STORE.saveUploadWithSnapshotAsync(newInvoices, {
               id: uploadId,
@@ -3195,22 +3305,33 @@
               filename: file.name,
               rowsIngested: newInvoices.length,
               validCount: result.validCount,
-              invalidCount: new Set(rewardReferenceIssues.map(function (issue) { return issue.row; })).size,
+              invalidCount: importWarnings.length + new Set(rewardReferenceIssues.map(function (issue) { return issue.row; })).size,
               uploadedBy: session.name + ' (Admin)',
               status: 'Success',
               hasSnapshot: true,
-              notes: 'Header Baris ' + (result.headerRowIndex + 1) + (newRewards ? ' · ' + newRewards.length + ' data reward' : '') + (newTargets ? ' · ' + newTargets.length + ' target sales' : '') + (newConsignment ? ' · ' + newConsignment.length + ' saldo consignment' : '') + (unassignedConsignmentRows.length ? ' · PIC_CONSIGNMENT_BELUM_DITENTUKAN: ' + unassignedConsignmentRows.length + ' baris (' + unassignedConsignmentSales.join(', ') + ')' : '') + (rewardReferenceRepairs.length ? ' · REWARD_DIPERBAIKI: ' + rewardReferenceRepairs.map(function (issue) { return 'baris ' + issue.row + ' (' + issue.rewardId + ') ' + issue.invoiceId + ' → ' + issue.suggestedInvoiceId; }).join('; ') : '') + (rewardReferenceIssues.length ? ' · REWARD_DILEWATI: ' + rewardReferenceIssues.map(function (issue) { return 'baris ' + issue.row + ' (' + issue.rewardId + ') invoice ' + issue.invoiceId; }).join('; ') : '')
+              notes: (Number.isInteger(result.headerRowIndex) ? 'Header Baris ' + (result.headerRowIndex + 1) : 'Header invoice tidak terbaca') + (newRewards ? ' · ' + newRewards.length + ' data reward' : '') + (newTargets ? ' · ' + newTargets.length + ' target sales' : '') + (newConsignment ? ' · ' + newConsignment.length + ' saldo consignment' : '') + (unassignedConsignmentRows.length ? ' · PIC_CONSIGNMENT_BELUM_DITENTUKAN: ' + unassignedConsignmentRows.length + ' baris (' + unassignedConsignmentSales.join(', ') + ')' : '') + (rewardReferenceRepairs.length ? ' · REWARD_DIPERBAIKI: ' + rewardReferenceRepairs.map(function (issue) { return 'baris ' + issue.row + ' (' + issue.rewardId + ') ' + issue.invoiceId + ' → ' + issue.suggestedInvoiceId; }).join('; ') : '') + (rewardReferenceIssues.length ? ' · REWARD_DILEWATI: ' + rewardReferenceIssues.map(function (issue) { return 'baris ' + issue.row + ' (' + issue.rewardId + ') invoice ' + issue.invoiceId; }).join('; ') : '')
             }, newRewards, newTargets, newPaymentLedger, newConsignment, salesRoster);
             if (!uploadResult.success) throw new Error(uploadResult.reason || 'Penyimpanan dataset gagal.');
 
             var hasRewardReferenceNotes = rewardReferenceRepairs.length > 0 || rewardReferenceIssues.length > 0 || unassignedConsignmentRows.length > 0;
-            banner.className = hasRewardReferenceNotes ? 'rounded-xl p-4 flex flex-col gap-3 bg-status-warning/10 border border-status-warning/30' : 'rounded-xl p-4 flex flex-col gap-3 bg-status-success/10 border border-status-success/30';
-            bannerTitle.textContent = rewardReferenceIssues.length || unassignedConsignmentRows.length ? 'Impor berhasil dengan catatan' : (rewardReferenceRepairs.length ? 'Impor berhasil, referensi reward dikoreksi' : 'Impor berhasil');
-            bannerBadge.className = hasRewardReferenceNotes ? 'text-[10px] px-2 py-0.5 rounded-full font-semibold uppercase bg-status-warning/15 text-status-warning border border-status-warning/30' : 'text-[10px] px-2 py-0.5 rounded-full font-semibold uppercase bg-status-success text-white';
-            bannerBadge.textContent = hasRewardReferenceNotes ? 'PERLU DICEK' : 'PASSED';
-            bannerDesc.textContent = result.validCount + ' invoice berhasil diproses.' + (newRewards ? ' ' + newRewards.length + ' reward diperbarui.' : '') + (newTargets ? ' ' + newTargets.length + ' target Sales diperbarui.' : '') + (newConsignment ? ' ' + newConsignment.length + ' saldo Consignment diperbarui.' : '') + (unassignedConsignmentRows.length ? ' ' + unassignedConsignmentRows.length + ' baris Consignment disimpan tanpa atribusi PIC dan perlu ditinjau Admin.' : '') + (rewardReferenceRepairs.length ? ' ' + rewardReferenceRepairs.length + ' referensi reward diperbaiki dengan persetujuan Admin.' : '') + (rewardReferenceIssues.length ? ' ' + new Set(rewardReferenceIssues.map(function (issue) { return issue.row; })).size + ' reward dilewati karena tidak ada pasangan invoice yang unik. Periksa baris tersebut di master.' : '') + (uploadResult.historyPersisted === false ? ' Riwayat belum tersinkron ke server.' : '');
-            defectsContainer.classList.toggle('hidden', !hasRewardReferenceNotes);
+            var hasImportNotes = hasRewardReferenceNotes || importWarnings.length > 0;
+            banner.className = hasImportNotes ? 'rounded-xl p-4 flex flex-col gap-3 bg-status-warning/10 border border-status-warning/30' : 'rounded-xl p-4 flex flex-col gap-3 bg-status-success/10 border border-status-success/30';
+            bannerTitle.textContent = hasImportNotes ? 'Impor berhasil dengan catatan' : 'Impor berhasil';
+            bannerBadge.className = hasImportNotes ? 'text-[10px] px-2 py-0.5 rounded-full font-semibold uppercase bg-status-warning/15 text-status-warning border border-status-warning/30' : 'text-[10px] px-2 py-0.5 rounded-full font-semibold uppercase bg-status-success text-white';
+            bannerBadge.textContent = hasImportNotes ? 'PERLU DICEK' : 'PASSED';
+            bannerDesc.textContent = result.validCount + ' invoice berhasil diproses.' + (newRewards ? ' ' + newRewards.length + ' reward diperbarui.' : '') + (newTargets ? ' ' + newTargets.length + ' target Sales diperbarui.' : '') + (newConsignment ? ' ' + newConsignment.length + ' saldo Consignment diperbarui.' : '') + (result.invalidCount ? ' ' + result.invalidCount + ' invoice dilewati.' : '') + (importWarnings.length ? ' ' + importWarnings.length + ' catatan pada sheet lain atau ID duplikat.' : '') + (unassignedConsignmentRows.length ? ' ' + unassignedConsignmentRows.length + ' baris Consignment disimpan tanpa atribusi PIC dan perlu ditinjau Admin.' : '') + (rewardReferenceRepairs.length ? ' ' + rewardReferenceRepairs.length + ' referensi reward diperbaiki dengan persetujuan Admin.' : '') + (rewardReferenceIssues.length ? ' ' + new Set(rewardReferenceIssues.map(function (issue) { return issue.row; })).size + ' reward dilewati karena tidak ada pasangan invoice yang unik. Periksa baris tersebut di master.' : '') + (uploadResult.historyPersisted === false ? ' Riwayat belum tersinkron ke server.' : '');
+            defectsContainer.classList.toggle('hidden', !hasImportNotes);
             defectsBody.innerHTML = '';
+            importWarnings.forEach(function (warning) {
+              var tr = document.createElement('tr');
+              [String(warning.row || '—'), warning.kind, warning.detail].forEach(function (value) {
+                var td = document.createElement('td');
+                td.className = 'py-2 px-3 text-text-secondary';
+                td.textContent = value;
+                tr.appendChild(td);
+              });
+              defectsBody.appendChild(tr);
+            });
             rewardReferenceRepairs.forEach(function (issue) {
               var tr = document.createElement('tr');
               [String(issue.row), 'Referensi reward dikoreksi', issue.rewardId + ': ' + issue.invoiceId + ' menjadi ' + issue.suggestedInvoiceId].forEach(function (value) {
@@ -3266,6 +3387,16 @@
                 '<td class="py-2 px-3 font-bold text-text-primary">' + rec._excelRow + '</td>' +
                 '<td class="py-2 px-3 text-status-danger font-semibold">' + errTypes + '</td>' +
                 '<td class="py-2 px-3 text-text-secondary">' + errDescs + '</td>';
+              defectsBody.appendChild(tr);
+            });
+            importWarnings.forEach(function (warning) {
+              var tr = document.createElement('tr');
+              [String(warning.row || '—'), warning.kind, warning.detail].forEach(function (value) {
+                var td = document.createElement('td');
+                td.className = 'py-2 px-3 text-text-secondary';
+                td.textContent = value;
+                tr.appendChild(td);
+              });
               defectsBody.appendChild(tr);
             });
 

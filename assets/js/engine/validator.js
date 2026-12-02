@@ -80,12 +80,14 @@
     var storeDirectory = context.storeDirectory || null;
     var salesDirectory = context.salesDirectory || null;
     var seenIds = context.seenIds || new Set();
+    var existingRecordIds = context.existingRecordIds || new Set();
 
     var errors = [];
     var warnings = [];
 
     // 1. Invoice ID (Mandatory & Unique)
     var invId = record.invoice_id;
+    var existingRecord = existingRecordIds.has(String(invId || '').trim());
     if (invId == null || String(invId).trim() === '') {
       errors.push({ field: 'invoice_id', type: 'MISSING_REQUIRED', message: 'Missing required field: Invoice_ID' });
     } else {
@@ -98,7 +100,7 @@
     // 2. Invoice Date (Mandatory, Valid, <= Cutoff)
     var rawDate = record.invoice_date;
     if (rawDate == null || String(rawDate).trim() === '') {
-      errors.push({ field: 'invoice_date', type: 'MISSING_DATE', message: 'Missing required Invoice_Date' });
+      if (!existingRecord) errors.push({ field: 'invoice_date', type: 'MISSING_DATE', message: 'Missing required Invoice_Date' });
     } else {
       var isoDate = parseDateIso(rawDate);
       if (!isoDate) {
@@ -112,7 +114,7 @@
     var storeName = record.store_name;
     var storeId = record.store_id;
     if (!storeName && !storeId) {
-      errors.push({ field: 'store_name', type: 'MISSING_STORE', message: 'Missing required Store_Name / Store_ID' });
+      if (!existingRecord) errors.push({ field: 'store_name', type: 'MISSING_STORE', message: 'Missing required Store_Name / Store_ID' });
     }
     if (storeId && storeDirectory && storeDirectory.length > 0) {
       if (storeDirectory.indexOf(String(storeId).trim()) < 0) {
@@ -124,10 +126,13 @@
     var salesName = record.sales_name || record.sales_kpi_order;
     var salesId = record.sales_id;
     if (!salesName && !salesId) {
-      errors.push({ field: 'sales_name', type: 'MISSING_SALES', message: 'Missing required Sales_Name / Sales_ID' });
+      if (!existingRecord) errors.push({ field: 'sales_name', type: 'MISSING_SALES', message: 'Missing required Sales_Name / Sales_ID' });
     }
     if (!record.sales_kpi_order || String(record.sales_kpi_order).trim() === '') {
-      errors.push({ field: 'sales_kpi_order', type: 'MISSING_ORDER_SALES', message: 'Sales_KPI_Order wajib diisi agar atribusi penjualan tidak berpindah ke PIC saat ini.' });
+      if (!existingRecord) errors.push({ field: 'sales_kpi_order', type: 'MISSING_ORDER_SALES', message: 'Sales_KPI_Order wajib diisi untuk invoice baru.' });
+    }
+    if (!record.sales_saat_ini || String(record.sales_saat_ini).trim() === '') {
+      if (!existingRecord) errors.push({ field: 'sales_saat_ini', type: 'MISSING_CURRENT_SALES', message: 'Sales_Saat_Ini wajib diisi untuk invoice baru.' });
     }
     if (salesId && salesDirectory && salesDirectory.length > 0) {
       if (salesDirectory.indexOf(String(salesId).trim()) < 0) {
@@ -139,7 +144,7 @@
     var rawQty = record.qty;
     var parsedQty = parseNumber(rawQty);
     if (rawQty == null || String(rawQty).trim() === '') {
-      errors.push({ field: 'qty', type: 'MISSING_QTY', message: 'Missing required QTY' });
+      if (!existingRecord) errors.push({ field: 'qty', type: 'MISSING_QTY', message: 'Missing required QTY' });
     } else if (parsedQty === null) {
       errors.push({ field: 'qty', type: 'WRONG_TYPE_QTY', message: 'Text where integer quantity expected: ' + rawQty });
     } else if (!Number.isInteger(parsedQty)) {
@@ -159,7 +164,7 @@
     var parsedPrice = parseNumber(rawPrice);
 
     if (rawTotal == null || String(rawTotal).trim() === '') {
-      errors.push({ field: 'invoice_total_idr', type: 'MISSING_TOTAL', message: 'Missing required Invoice_Total_IDR' });
+      if (!existingRecord) errors.push({ field: 'invoice_total_idr', type: 'MISSING_TOTAL', message: 'Missing required Invoice_Total_IDR' });
     } else if (parsedTotal === null) {
       errors.push({ field: 'invoice_total_idr', type: 'WRONG_TYPE_TOTAL', message: 'Invalid total amount format' });
     } else if (parsedTotal < 0 || (parsedPrice !== null && parsedPrice < 0)) {
@@ -167,7 +172,9 @@
     }
 
     // 7. Payment & Outstanding validation
-    var parsedPaid = record.paid_total_idr != null ? parseNumber(record.paid_total_idr) : 0;
+    var rawPaid = record.paid_total_idr;
+    var hasPaidValue = rawPaid != null && String(rawPaid).trim() !== '';
+    var parsedPaid = hasPaidValue ? parseNumber(rawPaid) : 0;
     var defectType = record.defect_type || '';
     if (/payment exceeds total/i.test(defectType)) {
       errors.push({ field: 'paid_total_idr', type: 'PAYMENT_EXCEEDS_TOTAL', message: 'Paid exceeds total amount' });

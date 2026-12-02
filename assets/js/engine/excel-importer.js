@@ -47,7 +47,7 @@
     },
     {
       key: 'sales_kpi_pembayaran',
-      mandatory: true,
+      mandatory: false,
       aliases: ['sales_kpi_pembayaran', 'kpi_sales_pembayaran']
     },
     {
@@ -58,7 +58,7 @@
     },
     {
       key: 'sales_saat_ini',
-      mandatory: true,
+      mandatory: false,
       aliases: ['sales_saat_ini', 'pic_sekarang', 'sales_current'],
       exclude: ['id']
     },
@@ -272,29 +272,31 @@
       ['sales_kpi_pembayaran', 'Sales_KPI_Pembayaran'],
       ['sales_saat_ini', 'Sales_Saat_Ini (PIC saat ini)']
     ].filter(function (entry) { return mapping[entry[0]] == null; });
-    if (missingAttributionColumns.length) {
-      return {
-        success: false,
-        error: 'Kolom wajib untuk atribusi order tidak ditemukan: ' + missingAttributionColumns.map(function (entry) { return entry[1]; }).join(', ') + '.',
-        records: [],
-        totalRows: rawRows.length
-      };
-    }
     var dataRows = rawRows.slice(hIdx + 1);
 
     var rawRecords = [];
+    var duplicateInvoiceIds = [];
+    var invoiceRowsById = new Map();
     dataRows.forEach(function (row, idx) {
       if (!row || !row.some(function (c) { return String(c || '').trim() !== ''; })) return;
       var canonical = mapRawRowToCanonical(row, mapping);
       canonical._rawRowIndex = hIdx + 1 + idx + 1; // 1-based index in Excel
-      rawRecords.push(canonical);
+      var id = String(canonical.invoice_id || '').trim();
+      if (id) {
+        if (invoiceRowsById.has(id)) duplicateInvoiceIds.push({ invoiceId: id, replacedRow: invoiceRowsById.get(id)._rawRowIndex, keptRow: canonical._rawRowIndex });
+        invoiceRowsById.set(id, canonical);
+      } else {
+        rawRecords.push(canonical);
+      }
     });
+    invoiceRowsById.forEach(function (record) { rawRecords.push(record); });
 
     var validation = Validator.validateBatch(rawRecords, {
       cutoff: options.cutoff || Validator.DEFAULT_CUTOFF,
       storeDirectory: options.storeDirectory || null,
       salesDirectory: options.salesDirectory || null,
-      existingIds: options.existingIds || []
+      existingIds: options.existingIds || [],
+      existingRecordIds: new Set(options.existingInvoiceIds || [])
     });
 
     var normalizedRecords = [];
@@ -344,6 +346,10 @@
         outstanding_idr: outstanding,
         last_payment_date: lastPay,
         payment_status: status,
+        _missingFields: Object.keys(mapping).filter(function (key) {
+          var value = raw[key];
+          return value == null || String(value).trim() === '';
+        }).concat(FIELD_SPECS.filter(function (spec) { return mapping[spec.key] == null; }).map(function (spec) { return spec.key; })),
         defect_type: raw.defect_type ? String(raw.defect_type).trim() : null,
         _isValid: res.isValid,
         _errors: res.errors,
@@ -362,6 +368,8 @@
       totalRows: normalizedRecords.length,
       validCount: validation.validCount,
       invalidCount: validation.invalidCount,
+      duplicateInvoiceIds: duplicateInvoiceIds,
+      schemaWarnings: missingAttributionColumns.map(function (entry) { return 'Kolom ' + entry[1] + ' tidak ditemukan; nilai lama untuk Invoice_ID yang cocok dipertahankan, baris baru tanpa atribusi akan dilewati.'; }),
       records: normalizedRecords,
       validation: validation
     };
