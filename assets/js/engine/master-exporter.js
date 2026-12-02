@@ -3,7 +3,7 @@
 
   var SHEET_DEFS = [
     { name: 'Invoice_Collection', headers: ['Invoice_ID', 'Tanggal_Invoice', 'Periode', 'Client_ID', 'Nama_Toko', 'Sales_Historis\n(Cilent Onboard)', 'Sales_Saat_Ini\n(PIC saat ini)', 'Sales_KPI_Order', 'Sales_KPI_Pembayaran', 'KPI_ID QTY', 'Qty_PCS', 'Revenue_IDR', 'Terbayar_IDR', 'Penyelesaian_Lain_IDR', 'Outstanding_IDR', 'Status_Bayar', 'Jatuh_Tempo', 'Hari_Terlambat', 'KPI_ID Pembayaran', 'Tgl_Bayar_Terakhir', 'Jenis_Partner', 'Status_Akun', 'Qty_Gratis_PCS', 'Rincian_Produk', 'Client_Unik_Flag', 'PIC_Performance'] },
-    { name: 'Invoice_Detail', headers: ['Invoice_ID', 'Tanggal_Invoice', 'Client_ID', 'Nama_Toko', 'Sales_Saat_Ini', 'Jenis_Transaksi', 'SKU', 'Nama_Produk', 'Kategori', 'Status_Baris', 'Qty', 'Harga_Satuan_IDR', 'Net_IDR', 'Potongan_Baris_IDR', 'Catatan'] },
+    { name: 'Invoice_Detail', headers: ['Invoice_ID', 'Tanggal_Invoice', 'Client_ID', 'Nama_Toko', 'Sales_Saat_Ini', 'Jenis_Transaksi', 'SKU', 'Nama_Produk', 'Kategori', 'Status_Baris', 'Qty', 'Harga_Satuan_IDR', 'Net_IDR', 'Potongan_Baris_IDR', 'Catatan', 'Alokasi_Diskon_Faktur_IDR', 'Net_Setelah_Diskon_Faktur_IDR', 'Sales_KPI_Order', 'KPI_ID QTY'] },
     { name: 'Sales_Monthly', headers: ['KPI_ID', 'Periode', 'Sales', 'Jenis_Sales', 'Target_PCS', 'Qty_Terjual', 'Achievement', 'Gap_PCS', 'Revenue_IDR', 'Terbayar_IDR', 'Outstanding_IDR', 'Invoice_Count', 'Client_Count'] },
     { name: 'Client_Reward_Tracking', headers: ['Reward_ID', 'Nama_Toko', 'Invoice_ID_Utama', 'Nomor_Invoice_Terkait', 'Jumlah_Invoice', 'PIC_Collection', 'Bulan_Program', 'Bulan_Invoice_Sumber', 'Nilai_Invoice_Sumber_IDR', 'Qty_Device', 'Qty_Liquid', 'Qty_Cartridge', 'Rebate_Toko_IDR', 'Insentif_Vaporista_IDR', 'Xtra_Incentive_IDR', 'Total_Reward_IDR', 'Status_Reward_Sumber', 'Invoice_Ditemukan', 'Outstanding_Invoice_IDR', 'Tanggal_Pelunasan', 'Jadwal_Pencairan', 'Status_Reward_Untuk_Sales', 'Catatan_Status', 'Tanggal_Cair_Aktual', 'Metode_Reward', 'Catatan_Sumber', 'Tab_Referensi', 'Cutoff_Accurate', 'Pesan_Ke_Client', 'Jenis_Partner', 'Client_ID'] },
     { name: 'Consignment_Saldo', headers: ['Client_ID', 'Nama_Toko', 'Sales Historis ( Cilent Onboard )', 'Sales_Saat_Ini_PIC', 'SKU', 'Nama_Produk', 'Kategori', 'Qty_Titip', 'Qty_Terbayar', 'Qty_Retur_Rusak', 'Qty_Sisa', 'Subtotal_Sisa_IDR', 'Qty_Hitung_Fisik', 'Selisih_Fisik_vs_Sisa', 'Status_Stok', 'Catatan'] }
@@ -14,8 +14,25 @@
     if (row && snake && row[snake] != null) return row[snake];
     return fallback == null ? '' : fallback;
   }
-  function sourceOr(row, fallback) {
-    return Array.isArray(row && row.sourceRow) && row.sourceRow.length ? row.sourceRow.slice(0, fallback.length) : fallback;
+  function normalizeHeader(value) {
+    var key = String(value == null ? '' : value).toLowerCase().replace(/\([^)]*\)/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+    if (key === 'sales_saat_ini_pic' || key === 'sales_current_pic') return 'sales_saat_ini';
+    return key;
+  }
+  function sourceOr(row, fallback, outputHeaders, preferFallback) {
+    if (!Array.isArray(row && row.sourceRow) || !row.sourceRow.length) return fallback;
+    if (!Array.isArray(row.sourceHeaders) || !Array.isArray(outputHeaders)) return row.sourceRow.slice(0, fallback.length);
+    var prefer = new Set(preferFallback || []);
+    var sourceIndexes = new Map();
+    row.sourceHeaders.forEach(function (header, index) {
+      var key = normalizeHeader(header);
+      if (key && !sourceIndexes.has(key)) sourceIndexes.set(key, index);
+    });
+    return outputHeaders.map(function (header, index) {
+      if (prefer.has(index)) return fallback[index];
+      var sourceIndex = sourceIndexes.get(normalizeHeader(header));
+      return sourceIndex == null || sourceIndex >= row.sourceRow.length ? fallback[index] : row.sourceRow[sourceIndex];
+    });
   }
   function invoiceFallback(invoice) {
     var id = value(invoice, 'id', 'invoice_id');
@@ -33,8 +50,8 @@
     var rows = [];
     invoices.forEach(function (invoice) {
       (invoice.productItems || []).forEach(function (item) {
-        var fallback = [value(invoice, 'id', 'invoice_id'), value(invoice, 'date', 'invoice_date'), value(invoice, 'storeId', 'store_id'), value(invoice, 'storeName', 'store_name'), value(invoice, 'salesSaatIni', 'sales_saat_ini', value(invoice, 'salesName', 'sales_name')), item.transactionType || 'Reguler', item.sku, item.name, item.category, item.status, item.qty, item.unitPrice, item.subtotal, item.discount, item.note];
-        rows.push(sourceOr(item, fallback));
+        var fallback = [value(invoice, 'id', 'invoice_id'), value(invoice, 'date', 'invoice_date'), value(invoice, 'storeId', 'store_id'), value(invoice, 'storeName', 'store_name'), value(invoice, 'salesSaatIni', 'sales_saat_ini', value(invoice, 'salesName', 'sales_name')), item.transactionType || 'Reguler', item.sku, item.name, item.category, item.status, item.qty, item.unitPrice, item.subtotal, item.discount, item.note, value(item, 'invoiceDiscountAllocation', 'alokasi_diskon_faktur_idr'), value(item, 'netAfterInvoiceDiscount', 'net_setelah_diskon_faktur_idr'), value(item, 'salesKpiOrder', 'sales_kpi_order', value(invoice, 'salesKpiOrder', 'sales_kpi_order')), value(item, 'kpiIdQty', 'kpi_id_qty')];
+        rows.push(sourceOr(item, fallback, SHEET_DEFS[1].headers, Array.from({ length: 19 }, function (_, index) { return index; })));
       });
     });
     return rows;
@@ -45,7 +62,7 @@
       var key = metric.key || (metric.salesId + '|' + metric.period);
       var target = Object.prototype.hasOwnProperty.call(targetMap, key) ? targetMap[key] : null;
       var fallback = [key, metric.period, metric.salesName, '', metric.targetSet === false ? '' : target, metric.qty, '', '', metric.revenue, metric.paid, metric.outstanding, metric.invoiceCount, metric.clientCount];
-      return sourceOr(metric, fallback);
+      return sourceOr(metric, fallback, SHEET_DEFS[2].headers, [0, 1, 2, 4, 5, 8, 9, 10, 11, 12]);
     });
   }
   function rewardFallback(reward) {
@@ -131,11 +148,11 @@
     var monthly = store.getSalesMonthlyMetrics() || [];
     var consignment = store.getConsignmentBalances() || [];
     var rows = [
-      [SHEET_DEFS[0].headers].concat(invoices.map(function (row) { return sourceOr(row, invoiceFallback(row)); })),
+      [SHEET_DEFS[0].headers].concat(invoices.map(function (row) { return sourceOr(row, invoiceFallback(row), SHEET_DEFS[0].headers, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 25]); })),
       [SHEET_DEFS[1].headers].concat(detailRows(invoices)),
       [SHEET_DEFS[2].headers].concat(salesMonthlyRows(monthly, targets)),
-      [SHEET_DEFS[3].headers].concat(rewards.map(rewardFallback.bind(null)).map(function (fallback, index) { return sourceOr(rewards[index], fallback); })),
-      [SHEET_DEFS[4].headers].concat(consignment.map(function (row) { return sourceOr(row, consignmentFallback(row)); }))
+      [SHEET_DEFS[3].headers].concat(rewards.map(rewardFallback.bind(null)).map(function (fallback, index) { return sourceOr(rewards[index], fallback, SHEET_DEFS[3].headers, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 29, 30]); })),
+      [SHEET_DEFS[4].headers].concat(consignment.map(function (row) { return sourceOr(row, consignmentFallback(row), SHEET_DEFS[4].headers, [0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15]); }))
     ];
     return SHEET_DEFS.map(function (sheet, index) {
       return { name: sheet.name, rows: addFormulas(sheet.name, normalizeSheetRows(sheet.name, rows[index])) };
