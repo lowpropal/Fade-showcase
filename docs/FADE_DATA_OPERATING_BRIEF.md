@@ -10,9 +10,10 @@ Keep the approved five-sheet workbook, Supabase dataset, exports, and every role
 
 - Supabase is the persistent source of truth for invoices, invoice details, rewards, targets, payment transactions, and consignment.
 - Browser storage must not hold full dataset copies. `localStorage` may retain small session or preference values only; dashboard data is fetched from Supabase.
-- The proposed fixed workbook format is `Fade 5sheet master excel_ Update Data Closing_November_2026_Sales_Audited.xlsx`. It has five sheets: `Invoice_Collection` (26 columns), `Invoice_Detail` (19), `Sales_Monthly` (13), `Client_Reward_Tracking` (31), and `Consignment_Saldo` (16).
-- Treat the sheet names and approved headers as fixed after client confirmation. Row counts and cell values may change with each data update.
-- The canonical Sales name is `Ronald`. Normalize the workbook label `Roland` to `Ronald` during import; do not create a second Sales identity for `Roland`.
+- The client-confirmed fixed workbook format is `Fade 5sheet master excel_ Update Data Closing_November_2026_Sales_Audited.xlsx`. It has five sheets: `Invoice_Collection` (26 columns), `Invoice_Detail` (19), `Sales_Monthly` (13), `Client_Reward_Tracking` (31), and `Consignment_Saldo` (16).
+- The four additional `Invoice_Detail` columns—`Alokasi_Diskon_Faktur_IDR`, `Net_Setelah_Diskon_Faktur_IDR`, `Sales_KPI_Order`, and `KPI_ID QTY`—are confirmed as ongoing fields and must remain in the fixed format.
+- The client has locked the master workbook schema: future features must not add, remove, or rename sheets or columns. Implement future feature needs in application logic or another approved data mechanism while preserving this workbook contract.
+- The canonical Sales name is `Ronald`. Normalize an incoming workbook label `Roland` to `Ronald` during import; do not create a second Sales identity for `Roland`.
 - Exported workbooks must use the same five sheet names and compatible headers so they can be imported again.
 
 ## Record identity and duplicate handling
