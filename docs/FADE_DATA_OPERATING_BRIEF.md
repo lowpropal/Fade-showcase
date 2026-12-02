@@ -1,10 +1,29 @@
 # FADE Data Import, Export, and Migration Brief
 
-Updated: 2026-12-02
+Updated: 2026-12-03
 
 ## Goal
 
 Keep the approved five-sheet workbook, Supabase dataset, exports, and every role's dashboard consistent. Make repeat imports safe, report incomplete source data without hiding where it occurred, avoid duplicate records, and keep the frontend portable between GitHub Pages and a client-owned host.
+
+## Priorities and goals
+
+### Work priorities
+
+1. Imports update existing records by stable identity and safely insert new records; repeated data can be overwritten without errors or duplicate totals.
+2. Exports reproduce the data shown in the web app using the approved five-sheet workbook format.
+3. The backend reads the approved master workbook reliably, including its confirmed headers and columns.
+4. Move persistent application data out of browser `localStorage` and into Supabase; browser storage may retain only small session or preference values.
+5. Changed or incomplete source data must not cause an unexplained import failure. Show a clear notice identifying the sheet, table, row, and missing or invalid data, while preserving valid existing values and avoiding silent zeroing or deletion.
+
+### Delivery goals
+
+- Make the existing Supabase project and backend straightforward to transfer to the client's ownership without rebuilding from scratch.
+- Keep the GitHub frontend portable to the client's hosting without rewriting the application.
+- Ensure import, export, monitoring, and data synchronization work for Admin, Sales Manager, and all Sales accounts.
+- Prevent duplicate records. Use stable source IDs for invoices and other financial records; never deduplicate solely by matching customer/name and date because separate valid transactions may share those values.
+
+These priorities must preserve the client-confirmed five-sheet and column schema. Future features should use application logic or another approved mechanism, not change the master workbook structure.
 
 ## Source of truth
 
@@ -43,6 +62,28 @@ Workbook inspected: `FADE_Master_5Sheet_Data_Lengkap Update Version.xlsx` in `DO
 - This five-sheet workbook has no `Payment_Ledger` sheet. Payment transaction identity and per-installment reporting must remain unavailable unless that sheet is supplied with stable `Payment_ID` values.
 
 These counts describe the inspected workbook snapshot; rerun reconciliation when the client supplies a newer file.
+
+### Closing workbook and live baseline — 2026-12-02
+
+The current audit uses `Fade 5sheet master excel_ Update Data Closing_November_2026_Sales_Audited.xlsx`. Its five sheet row counts match the read-only Supabase baseline:
+
+| Sheet / dataset | Workbook rows | Live rows |
+| --- | ---: | ---: |
+| `Invoice_Collection` / invoices | 414 | 414 |
+| `Invoice_Detail` / embedded product lines | 2,757 | 2,757 |
+| `Sales_Monthly` / targets and monthly metrics | 68 | 68 |
+| `Client_Reward_Tracking` / rewards | 347 | 347 |
+| `Consignment_Saldo` / balances | 1,625 | 1,625 |
+
+Invoice reconciliation also matched: QTY 26,548; invoice total Rp1,826,525,625; paid total Rp723,604,750; other settlement Rp365,000; outstanding Rp1,102,555,875. The closing workbook has 67 repeated `(Invoice_ID, SKU, Jenis_Transaksi)` groups in `Invoice_Detail`; these source rows are preserved and are not safe to deduplicate by that tuple.
+
+This is a read-only baseline for the audited workbook and live data. It does not prove the current local frontend commits have been deployed or tested end to end against Supabase.
+
+### Implementation status — 2026-12-03
+
+Four commits are local on `develop` and have not been pushed or deployed: `7f5dc8e` (preserve existing invoice amounts for blank import fields, including migration `202612030005`), `cd957dc` (partial-import preservation and parser warnings), `0d93218` (five-sheet exporter), and `3495b43` (Supabase-backed in-memory dataset cache and portable frontend config). Focused local tests pass, including an XLSX open/read check whose five sheet names and every header match the approved workbook. This is local verification only; it is not a live import/export test of these frontend commits.
+
+The current Supabase project has previously been verified with the stable-ID upsert guards and the invoice-amount preservation migration. Do not re-run migrations manually; check the project's migration history before any future database change. No separate staging project is available, so destructive/import and all-role end-to-end tests remain a release gate.
 
 ## Import behavior
 

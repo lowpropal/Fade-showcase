@@ -1,42 +1,65 @@
-# Backend access foundation
+# FADE backend and access
 
-The site is hosted on GitHub Pages, so it cannot enforce login or role checks by itself. The Supabase migration in `supabase/migrations/202611250001_fade_backend_access.sql` creates the protected data model and row-level security policies for the Admin, Sales Manager, and Sales roles.
+Updated: 2026-12-03
 
-## Current state
+## Architecture
 
-- The Supabase project is healthy on the Free plan.
-- The migration has been applied to the Supabase project. The six `fade_*` tables are present, RLS is enabled on each, and the role-scoped policies are listed in Supabase.
-- Twelve Supabase Auth identities exist: Admin Rina, Manager Aru, five active Sales, and five historical Sales. All ten Sales identities have been manually assigned the shared client-requested password on 30 Nov 2026. Do not store that password in this repository. The live Auth identity for Ronald still uses the legacy `sales_roland@fade.invalid` alias; the application-side canonical username is `sales_ronald`.
-- Usernames map to non-deliverable `@fade.invalid` aliases inside Supabase Auth. Email-based password recovery is unavailable.
-- Local login code now authenticates against Supabase, loads the role from `fade_profiles`, and rejects dashboard URLs without an authenticated profile. The Supabase publishable key is intended for browser use; no service-role key is present.
-- Local dashboard code now requests every page of rows from the RLS-protected tables. The Admin workbook upload maps invoice Sales names to canonical account IDs and imports available master sheets, including Consignment, through a single atomic Supabase operation.
-- The 30 Nov 2026 source workbook has 8 sales, 158 stores, 395 invoices, 68 monthly targets, and 311 rewards. Use the corrected copy noted in the revision audit for its reward invoice reference.
-- Upload history is now defined by the `202611270001_fade_upload_history.sql` migration and is restricted to Admin with RLS. Apply this migration before deploying the upload-history sync in `admin.html`; the old browser-only entries cannot be reconstructed from invoice rows after local history has been cleared.
-- Upload history is persisted in Supabase, while recovery snapshots remain in the Admin browser storage for now. After sign-out or switching browsers, the history row remains visible but recovery is disabled when its local snapshot is unavailable.
-- The updated Admin master uploader uses `fade_import_master_dataset(jsonb)` to replace invoices and any included rewards, targets, payments, and consignment rows in one database transaction. Migration `202612010003_fade_atomic_master_import.sql` must be applied before deploying this uploader; until then, the UI must not report an upload as saved.
-- The atomic upload replaces all invoice rows. If a Payment Ledger already exists, the workbook must include `Payment_Ledger`; the database function independently enforces this guard. Consignment PIC names that are not linked to an account require Admin confirmation and remain unassigned until resolved.
-- GitHub Pages deploys from `develop` when changes are pushed. Check the Actions run and the public Pages site after each production push.
-- Password recovery cannot send email because the accounts use `@fade.invalid` aliases. Password changes therefore require an approved manual administrative reset in Supabase Auth until the client provides real login contacts or another recovery method.
+- Frontend: static HTML, CSS, and JavaScript published by GitHub Pages from `develop`.
+- Backend and database: Supabase Auth, PostgreSQL, Data API, RLS policies, and database RPCs.
+- Browser configuration: `assets/js/fade-config.js` contains the project URL and a publishable browser key. Never put a service-role key or database password in frontend code or Git.
+- Operational records are fetched from Supabase after authentication. The browser keeps the active dataset in memory; `localStorage` is for small preferences/session values and bounded client-side history only.
 
-## Migration model
+## Current data baseline
 
-- `fade_profiles` binds an Auth user ID to one application role and, for Sales, one `sales_id`.
-- `fade_invoices` stores indexed access fields plus the normalized invoice object in `data` JSONB.
-- Sales sees only its own invoices, targets, sales profile, and related stores/rewards.
-- Sales Manager can read all sales data but cannot write it.
-- Admin can read and write operational data. Profile role assignments remain SQL-editor-only; no browser role can elevate itself.
-- Anonymous table access is revoked for these six tables. Schema usage remains enabled so the migration does not disable unrelated public-schema objects. The browser must use an authenticated Supabase session.
+The approved closing workbook and the read-only check of the current Supabase project matched on 2026-12-02:
 
-## Import and deploy in a controlled way
+| Dataset | Rows |
+| --- | ---: |
+| Invoices | 414 |
+| Invoice product details | 2,757 |
+| Monthly Sales targets/metrics | 68 |
+| Rewards | 347 |
+| Consignment balances | 1,625 |
+| Payment ledger | 0 |
 
-1. Review the SQL migration before running it in Supabase SQL Editor.
-2. Keep the existing profile mappings aligned with the Auth UUIDs and each Sales `sales_id`. Role assignments must remain server-side only.
-3. The approved workbook has already been imported with `python3 tools/import_fade_master.py`. For a future approved refresh, the script signs in as Admin using a password prompt, checks the profile role, and upserts sales, stores, targets, invoices, and rewards through the authenticated Data API. It does not use a service-role key or write a data export file.
-4. Keep source Excel exports and generated migration data outside the GitHub Pages artifact. The application must not ship the prior public `synthetic-seed.js` asset.
-5. Deploy the authenticated app and verify each role with separate accounts: Admin read/write, Manager read-only across sales, and Sales read-only within its assigned `sales_id`. Verify direct API requests, not only the visible UI.
+Invoice totals matched: QTY 26,548; invoice value Rp1,826,525,625; paid-to-date Rp723,604,750; other settlement Rp365,000; outstanding Rp1,102,555,875. The approved five-sheet workbook has no installment-level `Payment_Ledger`, so it cannot establish each payment's date, amount, collector, or paid QTY.
 
-Removing the asset from the current deployment does not erase copies from prior public Git history or caches. If the repository or earlier Pages deployments were public, treat the old file as previously exposed; history cleanup is a separate repository rewrite and should be coordinated before handover.
+The workbook contract is documented in `FADE_DATA_OPERATING_BRIEF.md`: five sheets with 26, 19, 13, 31, and 16 columns. `Ronald` is the canonical Sales name; incoming `Roland` labels normalize to Ronald.
 
-## Important
+## Authentication and access
 
-Do not share the live app with the client or claim production access is secured until the data import, public seed removal, deployment, and role checks are complete. A public Supabase URL and publishable key may be used by a browser client only with RLS enabled. A service-role or secret key must stay server-side and must never be committed.
+- `fade_profiles` associates each Supabase Auth user with an app role and, for Sales, a `sales_id`.
+- Admin Rina can manage operational data and import the master.
+- Sales Manager Aru has read access across the intended Sales data.
+- Sales accounts read records allowed by the current attribution policies. Confirm those policies in the migration history before changing account scope.
+- Role/profile changes are administrative database operations; a browser user cannot assign their own role.
+- Accounts use `@fade.invalid` aliases, so email-based password reset is unavailable. Passwords and recovery secrets must not be written to this repository.
+
+## Import, identity, and recovery
+
+- `fade_import_master_dataset(jsonb)` handles an Admin import in a database transaction and uses stable source IDs for upsert where the source defines them.
+- Invoice, reward, and payment identities are `Invoice_ID`, `Reward_ID`, and `Payment_ID`. Monthly targets use their stable KPI key or the Sales/period pair. Invoice detail rows do not have a unique source line ID; preserve repeated lines rather than deduplicating by invoice/SKU/type.
+- Missing sheets are “no update”; they must not clear the corresponding stored dataset. For existing IDs, supported blank fields are preserved by the importer/RPC contract.
+- The recovery migrations add a server-side snapshot and Admin restore RPC. This recovery path is for undoing a recent import, not a substitute for independent database backups.
+- The stable-ID guards and the null-preserving invoice migration were applied to the current Supabase project and previously verified. Check the Supabase migration history before any further SQL change; never rerun a migration manually to confirm it.
+
+## Local commits and release status
+
+As of 2026-12-03, `develop` has four local implementation commits following `origin/develop`:
+
+| Commit | Scope |
+| --- | --- |
+| `7f5dc8e` | Preserve prior invoice amounts when incoming fields are blank; includes migration `202612030005`. |
+| `cd957dc` | Partial-import preservation and parser warnings. |
+| `0d93218` | Export the approved five-sheet workbook format. |
+| `3495b43` | Keep operational datasets in the Supabase-backed memory cache and move frontend config to `fade-config.js`. |
+
+These implementation commits and the documentation update are local only. They have not been pushed or deployed, and the current live frontend has not been tested with these exact commits. Local parser, storage, and exporter contract tests pass; the generated XLSX was opened locally and its five sheet names and all headers matched the approved workbook. No separate staging Supabase project is available, so write-path, snapshot/restore, fresh-browser, and full role checks for this exact release remain unverified.
+
+Before promotion, provision/use staging, apply the full migration chain, create test profiles, and verify import, repeat import, partial data, export/re-import, recovery, RLS, and dashboard synchronization for Admin, Manager, active Sales, and historical Sales. Reconcile counts and financial totals against the baseline before production release.
+
+## Migration and handover
+
+See `FADE_MIGRATION_RUNBOOK.md` for the migration file order, staging checks, production release sequence, and transfer to a client-owned Supabase project. GitHub Pages remains a static frontend; another static host can use the same application after its configuration and Auth redirect URLs are updated. Never commit private keys or database credentials.
+
+GitHub Pages deploys through `.github/workflows/deploy-pages.yml` when changes are pushed to `develop` or the workflow is manually dispatched. Check the Actions result and client-facing URL after a production push.
