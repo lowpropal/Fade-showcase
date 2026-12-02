@@ -354,10 +354,14 @@
     });
   }
 
-  function persistMasterDataset(invoices, rewards, targets, payments, consignment, salesRoster) {
+  function persistMasterDataset(invoices, rewards, targets, payments, consignment, salesRoster, uploadId) {
     var session = root.FADE_STORE.getActiveSession();
     if (!session || session.role !== 'admin') return Promise.reject(new Error('Impor master hanya dapat dilakukan oleh Admin.'));
     return enqueueWrite(async function () {
+      var recoveryCheck = await client.rpc('fade_recovery_ready');
+      if (recoveryCheck.error || recoveryCheck.data !== true) {
+        throw new Error('Snapshot pemulihan server belum aktif. Terapkan migrasi recovery Supabase sebelum mengunggah; data existing belum diubah.');
+      }
       var salesRecords = (Array.isArray(salesRoster) ? salesRoster : []).filter(function (sales) {
         return sales && sales.id && sales.name;
       }).map(function (sales) {
@@ -370,11 +374,9 @@
           data: sales.data || {}
         };
       });
-      if (salesRecords.length) {
-        var salesUpsert = await client.from('fade_sales').upsert(salesRecords, { onConflict: 'id' });
-        if (salesUpsert.error) throw salesUpsert.error;
-      }
       var payload = {
+        upload_id: uploadId || null,
+        sales: salesRecords,
         invoices: (invoices || []).map(serializeInvoice),
         rewards: Array.isArray(rewards) ? rewards.filter(function (reward) {
           return Boolean(reward.id || reward.reward_id || reward.rewardId);
@@ -433,6 +435,15 @@
         if (payload[key] === null) delete payload[key];
       });
       var result = await client.rpc('fade_import_master_dataset', { payload: payload });
+      if (result.error) throw result.error;
+    });
+  }
+
+  function restoreMasterSnapshot(uploadId) {
+    var session = root.FADE_STORE.getActiveSession();
+    if (!session || session.role !== 'admin') return Promise.reject(new Error('Pemulihan data hanya dapat dilakukan oleh Admin.'));
+    return enqueueWrite(async function () {
+      var result = await client.rpc('fade_restore_master_snapshot', { upload_key: String(uploadId || '') });
       if (result.error) throw result.error;
     });
   }
@@ -584,6 +595,7 @@
     deleteUploadHistory: deleteUploadHistory,
     persistInvoices: persistInvoices,
     persistMasterDataset: persistMasterDataset,
+    restoreMasterSnapshot: restoreMasterSnapshot,
     persistPaymentLedger: persistPaymentLedger,
     persistRewards: persistRewards,
     persistTargets: persistTargets,

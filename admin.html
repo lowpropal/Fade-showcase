@@ -751,6 +751,10 @@
       <section id="viewUpload" class="hidden flex flex-col gap-6">
         <div class="bg-surface-1 border border-border-subtle rounded-xl p-4 sm:p-5 flex flex-col gap-4 shadow-sm">
           <div><h2 class="text-base font-bold text-text-primary">Ekspor data invoice</h2><p class="mt-1 text-xs text-text-muted">Atur pencarian, Sales, status, dan rentang tanggal di <a href="#invoices" class="font-semibold text-accent hover:underline">halaman Invoice &amp; Pembayaran</a>, lalu kembali ke sini untuk mengunduh rekap.</p></div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <button type="button" data-master-export class="min-h-11 px-3 rounded-lg bg-[var(--action-bg)] text-[var(--action-fg)] text-xs font-semibold hover:bg-accent hover:text-[#111112] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">Unduh Master Excel (.xlsx)</button>
+            <p class="self-center text-[11px] leading-relaxed text-text-muted">Unduh seluruh data aktif dalam lima sheet template master: Invoice_Collection, Invoice_Detail, Sales_Monthly, Client_Reward_Tracking, dan Consignment_Saldo.</p>
+          </div>
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <button type="button" data-page-export="xls" class="min-h-11 px-3 rounded-lg border border-border-subtle bg-surface-2 text-xs font-semibold text-text-primary hover:border-accent/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">Ekspor Excel (.xls)</button>
             <button type="button" data-page-export="csv" class="min-h-11 px-3 rounded-lg border border-border-subtle bg-surface-2 text-xs font-semibold text-text-primary hover:border-accent/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">Ekspor CSV (.csv)</button>
@@ -803,7 +807,7 @@
 
           <div class="border-t border-border-subtle pt-5 flex flex-col gap-3">
             <h3 class="text-sm font-bold text-text-primary">Riwayat Unggahan Terakhir</h3>
-            <p class="text-[11px] leading-relaxed text-text-muted">Hapus catatan hanya menghilangkannya dari daftar; data aktif tetap sama. Pemulihan data tersedia untuk unggahan sukses terbaru jika snapshot tersimpan.</p>
+            <p class="text-[11px] leading-relaxed text-text-muted">Snapshot disimpan di server saat unggahan berhasil. Hanya unggahan sukses terbaru yang dapat dipulihkan; menghapus catatan riwayat tidak mengubah data aktif.</p>
             <!-- Desktop Table (>= 1280px) -->
             <div class="hidden xl:block table-scroll-container border border-border-subtle rounded-lg relative shadow-sm">
               <table class="w-full text-left text-xs whitespace-nowrap">
@@ -1201,14 +1205,16 @@
   <!-- ==================================================================== -->
   <script src="./assets/js/engine/validator.js?v=20261201c"></script>
   <script src="./assets/js/engine/excel-importer.js?v=20261126f"></script>
-  <script src="./assets/js/engine/master-data-importer.js?v=20261202b"></script>
+  <script src="./assets/js/engine/master-data-importer.js?v=20261202c"></script>
   <script src="./assets/js/engine/business-engine.js?v=20261201b"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="./assets/js/store.js?v=20261202b"></script>
-  <script src="./assets/js/supabase-auth.js?v=20261202a"></script>
+  <script src="./assets/js/store.js?v=20261202c"></script>
+  <script src="./assets/js/supabase-auth.js?v=20261202b"></script>
   <script src="./assets/js/components/store-drawer.js?v=20261126b"></script>
   <script src="./assets/js/components/trend-chart.js?v=20261127b"></script>
   <script src="./assets/js/vendor/xlsx-reader.js?v=20261201f"></script>
+  <script src="./assets/js/vendor/xlsx-writer.js?v=20261202a"></script>
+  <script src="./assets/js/engine/master-exporter.js?v=20261202a"></script>
   <script>
     (async function () {
       'use strict';
@@ -3001,6 +3007,7 @@
           var workbookRows = await FADE_XLSX_READER.parseXlsxWorkbook(file);
           var salesRoster = FADE_MASTER_IMPORTER.buildSalesRoster(workbookRows, FADE_STORE.getSalesList());
           var rawRows = workbookRows.Invoice_Collection || workbookRows.Sheet1 || workbookRows[Object.keys(workbookRows)[0]];
+          var sourceInvoiceRows = rawRows;
           rawRows = FADE_MASTER_IMPORTER.prepareInvoiceRows(rawRows, salesRoster);
           var newTargets = Array.isArray(workbookRows.Sales_Monthly)
             ? FADE_MASTER_IMPORTER.parseSalesTargets(workbookRows.Sales_Monthly, salesRoster)
@@ -3028,6 +3035,15 @@
           var uploadDate = new Date();
           var uploadCutoff = uploadDate.getFullYear() + '-' + String(uploadDate.getMonth() + 1).padStart(2, '0') + '-' + String(uploadDate.getDate()).padStart(2, '0');
           var result = FADE_IMPORTER.processParsedRows(rawRows, { cutoff: uploadCutoff });
+          var invoiceHeader = sourceInvoiceRows[result.headerRowIndex] || [];
+          var invoiceIdColumn = invoiceHeader.findIndex(function (header) {
+            return String(header || '').toLowerCase().replace(/\([^)]*\)/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') === 'invoice_id';
+          });
+          var sourceInvoiceRowsById = new Map();
+          if (invoiceIdColumn >= 0) sourceInvoiceRows.slice(result.headerRowIndex + 1).forEach(function (row) {
+            var id = String(row && row[invoiceIdColumn] || '').trim();
+            if (id) sourceInvoiceRowsById.set(id, row);
+          });
 
           if (result.success && result.isClean) {
             var invoiceDetails = Array.isArray(workbookRows.Invoice_Detail)
@@ -3095,7 +3111,9 @@
                   payoutDate: String(rewardValue(row, 'Tanggal_Cair_Aktual') || '').trim(),
                   rewardMethod: String(rewardValue(row, 'Metode_Reward') || '').trim(),
                   sourceNote: String(rewardValue(row, 'Catatan_Sumber') || '').trim(),
-                  clientId: String(rewardValue(row, 'Client_ID') || '').trim()
+                  clientId: String(rewardValue(row, 'Client_ID') || '').trim(),
+                  sourceRow: row.slice(),
+                  sourceHeaders: (rewardRows[0] || []).slice()
                 };
               });
               if (newRewards.some(function (reward) { return !reward.rewardId || !reward.storeName || !reward.clientId || !/^\d{4}-\d{2}$/.test(reward.sourceInvoiceMonth); })) {
@@ -3129,6 +3147,7 @@
               }
             }
             var newInvoices = result.records.map(function (r) {
+              var sourceInvoiceRow = sourceInvoiceRowsById.get(String(r.invoice_id));
               var productItems = invoiceDetails[r.invoice_id] && invoiceDetails[r.invoice_id].length
                 ? invoiceDetails[r.invoice_id]
                 : FADE_MASTER_IMPORTER.parseProductSummary(r.product_name);
@@ -3162,7 +3181,9 @@
                 otherSettlement: r.other_settlement_idr,
                 outstanding: r.outstanding_idr,
                 lastPaymentDate: r.last_payment_date,
-                status: r.payment_status
+                status: r.payment_status,
+                sourceRow: sourceInvoiceRow ? sourceInvoiceRow.slice() : null,
+                sourceHeaders: invoiceHeader.slice()
               };
             });
 
@@ -4449,6 +4470,28 @@
       document.querySelectorAll('[data-page-export]').forEach(function (button) {
         button.addEventListener('click', function () { runExport(button.getAttribute('data-page-export')); });
       });
+      var masterExportButton = document.querySelector('[data-master-export]');
+      if (masterExportButton) {
+        if (session.role !== 'admin') masterExportButton.classList.add('hidden');
+        masterExportButton.addEventListener('click', function () {
+          if (session.role !== 'admin') { showToast('Ekspor Master hanya dapat dilakukan Admin.', 'error'); return; }
+          try {
+            var workbookBytes = FADE_XLSX_WRITER.create(FADE_MASTER_EXPORTER.build(FADE_STORE));
+            var blob = new Blob([workbookBytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+            var link = document.createElement('a');
+            link.href = URL.createObjectURL(blob);
+            link.download = 'FADE_Master_Data_' + new Date().toISOString().slice(0, 10) + '.xlsx';
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            setTimeout(function () { URL.revokeObjectURL(link.href); }, 1000);
+            showToast('Master Excel lima sheet berhasil diunduh.');
+          } catch (error) {
+            console.error('Master export failed', error);
+            showToast('Master Excel gagal dibuat: ' + error.message, 'error');
+          }
+        });
+      }
       document.getElementById('storeSearchInput').addEventListener('input', function () { renderStoreSearch(selectedStoreSearchName); });
       document.getElementById('storeSearchSalesFilter').addEventListener('change', function () { renderStoreSearch(selectedStoreSearchName); });
       document.getElementById('storeSearchReset').addEventListener('click', function () {

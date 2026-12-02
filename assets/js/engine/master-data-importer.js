@@ -223,7 +223,8 @@
           outstanding: metric('outstanding_idr'),
           invoiceCount: metric('invoice_count'),
           clientCount: metric('client_count'),
-          sourceRow: row
+          sourceRow: row.slice(),
+          sourceHeaders: (rawRows[header.rowIndex] || []).slice()
         }
       });
     }
@@ -246,6 +247,8 @@
       var item = {};
       Object.keys(header.indexes).forEach(function (key) { item[key] = row[header.indexes[key]]; });
       item._sourceRow = entry.sourceRow;
+      item._sourceValues = row.slice();
+      item._sourceHeaders = (rawRows[header.rowIndex] || []).slice();
       return item;
     });
   }
@@ -266,7 +269,9 @@
         unitPrice: Number(item.harga_satuan_idr || 0),
         subtotal: Number(item.net_idr || 0),
         discount: Number(item.potongan_baris_idr || 0),
-        note: String(item.catatan || '').trim()
+        note: String(item.catatan || '').trim(),
+        sourceRow: item._sourceValues,
+        sourceHeaders: item._sourceHeaders
       });
     });
     return byInvoice;
@@ -500,6 +505,8 @@
         ),
         physicalQty: physicalQty,
         stockStatus: String(row.status_stok || '').trim(),
+        sourceRow: row._sourceValues,
+        sourceHeaders: row._sourceHeaders,
         sourceNote: [String(row.catatan || '').trim(), unmappedSales ? 'PIC sumber belum terdaftar: ' + salesName : ''].filter(Boolean).join(' · '),
         temporaryStoreId: /^(?:TMP|TEMP)[-_]/i.test(clientId),
         source: 'FADE_Master_Consignment_FINAL'

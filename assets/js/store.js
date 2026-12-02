@@ -349,6 +349,8 @@
             salesName: data.salesName || record.salesName || '',
             period: record.period || String(record.key || '').split('|').pop(),
             targetSet: targetSet,
+            sourceRow: Array.isArray(data.sourceRow) ? data.sourceRow.slice() : [],
+            sourceHeaders: Array.isArray(data.sourceHeaders) ? data.sourceHeaders.slice() : [],
             qty: data.qty != null ? Number(data.qty) : Number(source[5] || 0),
             revenue: data.revenue != null ? Number(data.revenue) : Number(source[8] || 0),
             paid: data.paid != null ? Number(data.paid) : Number(source[9] || 0),
@@ -473,6 +475,8 @@
         salesName: data.salesName || target.salesName || '',
         period: String(target.key || '').split('|').pop(),
         targetSet: targetSet,
+        sourceRow: Array.isArray(data.sourceRow) ? data.sourceRow.slice() : [],
+        sourceHeaders: Array.isArray(data.sourceHeaders) ? data.sourceHeaders.slice() : [],
         qty: data.qty != null ? Number(data.qty) : Number(source[5] || 0),
         revenue: data.revenue != null ? Number(data.revenue) : Number(source[8] || 0),
         paid: data.paid != null ? Number(data.paid) : Number(source[9] || 0),
@@ -504,16 +508,9 @@
       );
       if (!quotaExceeded) throw error;
 
-      // The previous full-data snapshot can compete with the fresh server cache
-      // for localStorage space. Supabase remains the source of truth, so release
-      // that recoverable copy only when a quota error prevents hydration.
+      // Server recovery snapshots live in Supabase and do not need browser storage.
       localStorage.removeItem(STORAGE_KEYS.SNAPSHOTS);
       localStorage.removeItem(STORAGE_KEYS.REWARD_SNAPSHOTS);
-      try {
-        var uploadHistory = getUploadHistory();
-        uploadHistory.forEach(function (entry) { entry.hasSnapshot = false; });
-        localStorage.setItem(STORAGE_KEYS.UPLOAD_LOG, JSON.stringify(uploadHistory));
-      } catch (historyError) {}
       writeDatasetCache();
     }
   }
@@ -615,6 +612,10 @@
 
   function hasSnapshot(uploadId) {
     if (!uploadId) return false;
+    if (root.FADE_AUTH && getActiveSession()) {
+      var backendEntry = getRollbackEntry(uploadId);
+      return !!(backendEntry && backendEntry.hasSnapshot);
+    }
     var sn = getSnapshots();
     return Object.prototype.hasOwnProperty.call(sn, uploadId) && Array.isArray(sn[uploadId]);
   }
@@ -636,6 +637,8 @@
     if (!latestSuccessful) return null;
     var latestId = latestSuccessful.id || latestSuccessful.timestamp;
     if (!hasSnapshot(latestId)) return null;
+
+    if (root.FADE_AUTH && getActiveSession()) return latestId;
 
     try {
       var activeId = localStorage.getItem(STORAGE_KEYS.ACTIVE_UPLOAD);
@@ -751,6 +754,37 @@
   }
 
   async function saveUploadWithSnapshotAsync(newInvoices, entry, newRewards, newTargets, newPaymentLedger, newConsignment, salesRoster) {
+    if (root.FADE_AUTH && getActiveSession()) {
+      try {
+        entry.previousCount = getInvoices().length;
+        entry.previousUploadId = getRollbackCandidateId();
+        entry.hasSnapshot = true;
+        entry.snapshotLocation = 'server';
+        if (typeof root.FADE_AUTH.persistMasterDataset !== 'function') {
+          throw new Error('Versi backend belum mendukung snapshot pemulihan. Data belum diubah; terapkan migrasi recovery Supabase terlebih dahulu.');
+        }
+        await root.FADE_AUTH.persistMasterDataset(newInvoices, newRewards, newTargets, newPaymentLedger, newConsignment, salesRoster, entry.id);
+        hydrateFromBackend(await root.FADE_AUTH.loadDataset());
+        finalizeUpload(entry, newInvoices, entry.previousCount);
+        try {
+          await root.FADE_AUTH.persistUploadHistory(entry);
+          return { success: true, uploadId: entry.id, historyPersisted: true, snapshotLocation: 'server' };
+        } catch (historyError) {
+          console.warn('Invoice data saved, but upload history could not sync', historyError);
+          return { success: true, uploadId: entry.id, historyPersisted: false, historyError: historyError.message, snapshotLocation: 'server' };
+        }
+      } catch (error) {
+        try { hydrateFromBackend(await root.FADE_AUTH.loadDataset()); }
+        catch (reloadError) {
+          clearSession();
+          window.location.replace('./index.html?error=backend');
+        }
+        var backendError = error instanceof Error ? error : new Error(String(error));
+        backendError.backendSave = true;
+        throw backendError;
+      }
+    }
+
     var previousSnapshots = localStorage.getItem(STORAGE_KEYS.SNAPSHOTS);
     var previousRewardSnapshots = localStorage.getItem(STORAGE_KEYS.REWARD_SNAPSHOTS);
     // Only the newest successful upload can be restored. Release older snapshots
@@ -768,37 +802,8 @@
       restorePreviousSnapshots();
       return prepared;
     }
-    if (!root.FADE_AUTH || !getActiveSession()) {
-      finalizeUpload(entry, newInvoices, entry.previousCount);
-      return { success: true, uploadId: prepared.uploadId };
-    }
-
-    try {
-      if (typeof root.FADE_AUTH.persistMasterDataset !== 'function') {
-        throw new Error('Versi backend belum mendukung impor master atomik. Data belum dikirim; perbarui migrasi Supabase terlebih dahulu.');
-      }
-      await root.FADE_AUTH.persistMasterDataset(newInvoices, newRewards, newTargets, newPaymentLedger, newConsignment, salesRoster);
-      hydrateFromBackend(await root.FADE_AUTH.loadDataset());
-      finalizeUpload(entry, newInvoices, entry.previousCount);
-      try {
-        await root.FADE_AUTH.persistUploadHistory(entry);
-        return { success: true, uploadId: prepared.uploadId, historyPersisted: true };
-      } catch (historyError) {
-        console.warn('Invoice data saved, but upload history could not sync', historyError);
-        return { success: true, uploadId: prepared.uploadId, historyPersisted: false, historyError: historyError.message };
-      }
-    } catch (error) {
-      restorePreviousSnapshots();
-      try {
-        hydrateFromBackend(await root.FADE_AUTH.loadDataset());
-      } catch (reloadError) {
-        clearSession();
-        window.location.replace('./index.html?error=backend');
-      }
-      var backendError = error instanceof Error ? error : new Error(String(error));
-      backendError.backendSave = true;
-      throw backendError;
-    }
+    finalizeUpload(entry, newInvoices, entry.previousCount);
+    return { success: true, uploadId: prepared.uploadId };
   }
 
   async function rollbackUpload(uploadId) {
@@ -817,6 +822,20 @@
         return { success: false, reason: 'Catatan unggahan tidak ditemukan dalam riwayat.' };
       }
       var entry = history[entryIndex];
+      if (root.FADE_AUTH && getActiveSession()) {
+        if (typeof root.FADE_AUTH.restoreMasterSnapshot !== 'function') {
+          return { success: false, reason: 'Backend belum menyediakan pemulihan snapshot. Terapkan migrasi recovery Supabase terlebih dahulu.' };
+        }
+        await root.FADE_AUTH.restoreMasterSnapshot(uploadId);
+        hydrateFromBackend(await root.FADE_AUTH.loadDataset());
+        entry.status = 'RolledBack';
+        entry.hasSnapshot = false;
+        entry.snapshotLocation = null;
+        entry.notes = [entry.notes, 'Data dipulihkan ke snapshot sebelumnya'].filter(Boolean).join(' · ');
+        localStorage.setItem(STORAGE_KEYS.UPLOAD_LOG, JSON.stringify(history));
+        localStorage.removeItem(STORAGE_KEYS.ACTIVE_UPLOAD);
+        return { success: true, restoredCount: entry.previousCount || 0, filename: entry.filename, historyPersisted: true };
+      }
       var snapshots = getSnapshots();
       var key = entry.id || entry.timestamp;
       var snapshot = snapshots[key];
