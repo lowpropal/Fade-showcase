@@ -1,8 +1,9 @@
 (function (root) {
   'use strict';
 
-  var supabaseUrl = 'https://nduzczauaibgwjuwhuod.supabase.co';
-  var publishableKey = 'sb_publishable_SsBG3rG52DWnHWyOgkiM0w_UwTITF3-';
+  var config = root.FADE_CONFIG || {};
+  var supabaseUrl = String(config.supabaseUrl || '');
+  var publishableKey = String(config.publishableKey || '');
   var client = root.supabase && typeof root.supabase.createClient === 'function'
     ? root.supabase.createClient(supabaseUrl, publishableKey)
     : null;

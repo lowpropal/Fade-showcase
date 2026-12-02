@@ -1,6 +1,6 @@
 /**
  * FADE Pods Showcase v0.2 · Storage & State Manager
- * Standalone client-side data management using browser localStorage.
+ * Supabase-backed data cache with small browser preferences/history.
  */
 (function (root) {
   'use strict';
@@ -24,9 +24,14 @@
     INITIALIZED: 'fade_showcase_initialized_v021'
   };
   var DATASET_KEYS = new Set([
-    STORAGE_KEYS.INVOICES, STORAGE_KEYS.REWARDS, STORAGE_KEYS.PAYMENT_LEDGER,
-    STORAGE_KEYS.TARGETS, STORAGE_KEYS.SALES_MONTHLY, STORAGE_KEYS.SALES,
-    STORAGE_KEYS.STORES, STORAGE_KEYS.CONSIGNMENT
+    STORAGE_KEYS.INVOICES,
+    STORAGE_KEYS.REWARDS,
+    STORAGE_KEYS.PAYMENT_LEDGER,
+    STORAGE_KEYS.TARGETS,
+    STORAGE_KEYS.SALES_MONTHLY,
+    STORAGE_KEYS.SALES,
+    STORAGE_KEYS.STORES,
+    STORAGE_KEYS.CONSIGNMENT
   ]);
   var pendingBackendWrites = Promise.resolve();
   var volatileBackendCache = null;
@@ -34,7 +39,8 @@
   function readCachedValue(key, fallback) {
     if (DATASET_KEYS.has(key)) {
       return volatileBackendCache && Object.prototype.hasOwnProperty.call(volatileBackendCache, key)
-        ? volatileBackendCache[key] : fallback;
+        ? volatileBackendCache[key]
+        : fallback;
     }
     if (volatileBackendCache && Object.prototype.hasOwnProperty.call(volatileBackendCache, key)) {
       return volatileBackendCache[key];
@@ -98,9 +104,18 @@
   }
 
   function resetToDefault() {
-    if (root.FADE_AUTH) return root.FADE_AUTH.loadDataset().then(hydrateFromBackend);
+    if (root.FADE_AUTH) {
+      return root.FADE_AUTH.loadDataset().then(hydrateFromBackend);
+    }
     volatileBackendCache = {};
-    DATASET_KEYS.forEach(function (key) { volatileBackendCache[key] = key === STORAGE_KEYS.TARGETS ? {} : []; });
+    volatileBackendCache[STORAGE_KEYS.INVOICES] = [];
+    volatileBackendCache[STORAGE_KEYS.REWARDS] = [];
+    volatileBackendCache[STORAGE_KEYS.PAYMENT_LEDGER] = [];
+    volatileBackendCache[STORAGE_KEYS.TARGETS] = {};
+    volatileBackendCache[STORAGE_KEYS.SALES_MONTHLY] = [];
+    volatileBackendCache[STORAGE_KEYS.SALES] = [];
+    volatileBackendCache[STORAGE_KEYS.STORES] = [];
+    volatileBackendCache[STORAGE_KEYS.CONSIGNMENT] = [];
   }
 
   function getInvoices() {
@@ -456,15 +471,23 @@
         clientCount: data.clientCount != null ? Number(data.clientCount) : Number(source[12] || 0)
       });
     });
-    volatileBackendCache = {};
-    volatileBackendCache[STORAGE_KEYS.INVOICES] = dataset.invoices || [];
-    volatileBackendCache[STORAGE_KEYS.REWARDS] = dataset.rewards || [];
-    volatileBackendCache[STORAGE_KEYS.PAYMENT_LEDGER] = dataset.paymentLedger || [];
-    volatileBackendCache[STORAGE_KEYS.TARGETS] = targets;
-    volatileBackendCache[STORAGE_KEYS.SALES_MONTHLY] = salesMonthly;
-    volatileBackendCache[STORAGE_KEYS.SALES] = dataset.sales || [];
-    volatileBackendCache[STORAGE_KEYS.STORES] = dataset.stores || [];
-    volatileBackendCache[STORAGE_KEYS.CONSIGNMENT] = dataset.consignment || [];
+    var memoryCache = {};
+    memoryCache[STORAGE_KEYS.INVOICES] = dataset.invoices || [];
+    memoryCache[STORAGE_KEYS.REWARDS] = dataset.rewards || [];
+    memoryCache[STORAGE_KEYS.PAYMENT_LEDGER] = dataset.paymentLedger || [];
+    memoryCache[STORAGE_KEYS.TARGETS] = targets;
+    memoryCache[STORAGE_KEYS.SALES_MONTHLY] = salesMonthly;
+    memoryCache[STORAGE_KEYS.SALES] = dataset.sales || [];
+    memoryCache[STORAGE_KEYS.STORES] = dataset.stores || [];
+    memoryCache[STORAGE_KEYS.CONSIGNMENT] = dataset.consignment || [];
+
+    volatileBackendCache = memoryCache;
+    try {
+      DATASET_KEYS.forEach(function (key) { localStorage.removeItem(key); });
+      localStorage.removeItem(STORAGE_KEYS.INITIALIZED);
+    } catch (error) {
+      console.warn('Legacy browser dataset cache could not be cleared.', error);
+    }
   }
 
   function clearSession() {
@@ -488,6 +511,7 @@
         STORAGE_KEYS.INITIALIZED
       ].forEach(function (key) { localStorage.removeItem(key); });
     } catch (e) {}
+    volatileBackendCache = null;
   }
 
   function getTheme() {
@@ -553,23 +577,13 @@
     }
   }
 
-  function getSnapshots() {
-    try {
-      var raw = localStorage.getItem(STORAGE_KEYS.SNAPSHOTS);
-      return raw ? JSON.parse(raw) : {};
-    } catch (e) {
-      return {};
-    }
-  }
-
   function hasSnapshot(uploadId) {
     if (!uploadId) return false;
     if (root.FADE_AUTH && getActiveSession()) {
       var backendEntry = getRollbackEntry(uploadId);
       return !!(backendEntry && backendEntry.hasSnapshot);
     }
-    var sn = getSnapshots();
-    return Object.prototype.hasOwnProperty.call(sn, uploadId) && Array.isArray(sn[uploadId]);
+    return false;
   }
 
   function isAdminSession() {
@@ -584,21 +598,13 @@
   }
 
   function getRollbackCandidateId() {
+    if (!root.FADE_AUTH || !getActiveSession()) return null;
     var history = getUploadHistory();
     var latestSuccessful = history.find(function (entry) { return entry.status === 'Success'; });
     if (!latestSuccessful) return null;
     var latestId = latestSuccessful.id || latestSuccessful.timestamp;
     if (!hasSnapshot(latestId)) return null;
 
-    if (root.FADE_AUTH && getActiveSession()) return latestId;
-
-    try {
-      var activeId = localStorage.getItem(STORAGE_KEYS.ACTIVE_UPLOAD);
-      if (activeId) return activeId === latestId ? latestId : null;
-      // Older local histories predate the active-upload marker. Only migrate
-      // the newest successful row; never make an older snapshot eligible.
-      localStorage.setItem(STORAGE_KEYS.ACTIVE_UPLOAD, latestId);
-    } catch (e) {}
     return latestId;
   }
 
@@ -617,73 +623,6 @@
     } catch (e) {}
   }
 
-  function prepareUploadWithSnapshot(newInvoices, entry, newRewards, newTargets, newPaymentLedger, newConsignment) {
-    try {
-      var currentInvoices = getInvoices();
-      var uploadId = entry.id || ('upl_' + Date.now());
-      entry.id = uploadId;
-      entry.previousCount = currentInvoices.length;
-      entry.hasSnapshot = true;
-      entry.previousUploadId = getRollbackCandidateId();
-
-      // Keep one recovery snapshot when browser storage has room. The snapshot is
-      // optional for a server-backed import and must not block saving the master.
-      var snapshots = getSnapshots();
-      snapshots[uploadId] = currentInvoices;
-      var currentTargets = getTargets();
-      if (Array.isArray(newTargets)) {
-        snapshots[uploadId + ':targets'] = {
-          targets: currentTargets,
-          salesMonthly: getSalesMonthlyMetrics()
-        };
-      }
-
-      var currentRewards = getRewards();
-      if (Array.isArray(newRewards)) {
-        var rewardSnapshots = JSON.parse(localStorage.getItem(STORAGE_KEYS.REWARD_SNAPSHOTS) || '{}');
-        rewardSnapshots[uploadId] = currentRewards;
-      }
-
-      var previousPaymentLedger = getPaymentLedger();
-      if (Array.isArray(newPaymentLedger)) {
-        snapshots[uploadId + ':payments'] = previousPaymentLedger;
-      }
-
-      var currentConsignment = getConsignmentBalances();
-      if (Array.isArray(newConsignment)) {
-        snapshots[uploadId + ':consignment'] = currentConsignment;
-      }
-
-      try {
-        localStorage.setItem(STORAGE_KEYS.SNAPSHOTS, JSON.stringify(snapshots));
-        if (Array.isArray(newRewards)) localStorage.setItem(STORAGE_KEYS.REWARD_SNAPSHOTS, JSON.stringify(rewardSnapshots));
-      } catch (snapshotError) {
-        entry.hasSnapshot = false;
-        try { localStorage.removeItem(STORAGE_KEYS.SNAPSHOTS); } catch (e) {}
-        try { localStorage.removeItem(STORAGE_KEYS.REWARD_SNAPSHOTS); } catch (e) {}
-      }
-
-      if (Array.isArray(newRewards)) saveRewards(newRewards, { skipBackend: true });
-      if (Array.isArray(newPaymentLedger)) savePaymentLedger(newPaymentLedger, { skipBackend: true });
-      if (Array.isArray(newConsignment)) saveConsignmentBalances(newConsignment, { skipBackend: true });
-      saveInvoices(newInvoices, { skipBackend: true });
-      if (Array.isArray(newTargets)) saveTargets(newTargets, { skipBackend: true });
-      return {
-        success: true,
-        uploadId: uploadId,
-        entry: entry,
-        previousInvoiceIds: currentInvoices.map(function (invoice) { return invoice.id || invoice.invoice_id; }),
-        previousRewardIds: Array.isArray(newRewards) ? currentRewards.map(function (reward) { return reward.id || reward.reward_id || reward.rewardId; }) : [],
-        previousPaymentIds: previousPaymentLedger.map(function (payment) { return payment.id || payment.payment_id; }),
-        previousTargets: currentTargets,
-        previousTargetKeys: Object.keys(currentTargets)
-      };
-    } catch (e) {
-      console.error('Failed to save upload with snapshot', e);
-      return { success: false, reason: e.message };
-    }
-  }
-
   function finalizeUpload(entry, newInvoices, previousCount) {
     addUploadHistory(entry);
     try { localStorage.setItem(STORAGE_KEYS.ACTIVE_UPLOAD, entry.id); } catch (e) {}
@@ -697,8 +636,8 @@
     });
   }
 
-  function saveUploadWithSnapshot() {
-    return { success: false, reason: 'Impor master membutuhkan koneksi Supabase.' };
+  function saveUploadWithSnapshot(newInvoices, entry, newRewards, newTargets, newPaymentLedger, newConsignment) {
+    return { success: false, reason: 'Impor master harus tersimpan melalui Supabase.' };
   }
 
   async function saveUploadWithSnapshotAsync(newInvoices, entry, newRewards, newTargets, newPaymentLedger, newConsignment, salesRoster) {
@@ -733,145 +672,29 @@
       }
     }
 
-    return { success: false, reason: 'Impor master membutuhkan koneksi Supabase.' };
+    return { success: false, reason: 'Koneksi Admin ke Supabase diperlukan; data tidak disimpan di browser.' };
   }
 
   async function rollbackUpload(uploadId) {
     try {
-      if (!isAdminSession()) {
-        return { success: false, reason: 'Pemulihan data hanya dapat dilakukan oleh Admin.' };
-      }
-      if (!canRollbackUpload(uploadId)) {
-        return { success: false, reason: 'Pemulihan hanya tersedia untuk unggahan sukses terbaru yang memiliki snapshot.' };
-      }
+      if (!isAdminSession()) return { success: false, reason: 'Pemulihan data hanya dapat dilakukan oleh Admin.' };
+      if (!root.FADE_AUTH || !getActiveSession()) return { success: false, reason: 'Pemulihan membutuhkan koneksi Supabase dan snapshot server.' };
+      if (!canRollbackUpload(uploadId)) return { success: false, reason: 'Pemulihan hanya tersedia untuk unggahan sukses terbaru yang memiliki snapshot server.' };
       var history = getUploadHistory();
-      var entryIndex = history.findIndex(function (h) {
-        return h.id === uploadId || h.timestamp === uploadId;
-      });
-      if (entryIndex === -1) {
-        return { success: false, reason: 'Catatan unggahan tidak ditemukan dalam riwayat.' };
+      var entry = history.find(function (row) { return (row.id || row.timestamp) === uploadId; });
+      if (!entry) return { success: false, reason: 'Catatan unggahan tidak ditemukan dalam riwayat.' };
+      if (typeof root.FADE_AUTH.restoreMasterSnapshot !== 'function') {
+        return { success: false, reason: 'Backend belum menyediakan pemulihan snapshot. Terapkan migrasi recovery Supabase terlebih dahulu.' };
       }
-      var entry = history[entryIndex];
-      if (root.FADE_AUTH && getActiveSession()) {
-        if (typeof root.FADE_AUTH.restoreMasterSnapshot !== 'function') {
-          return { success: false, reason: 'Backend belum menyediakan pemulihan snapshot. Terapkan migrasi recovery Supabase terlebih dahulu.' };
-        }
-        await root.FADE_AUTH.restoreMasterSnapshot(uploadId);
-        hydrateFromBackend(await root.FADE_AUTH.loadDataset());
-        entry.status = 'RolledBack';
-        entry.hasSnapshot = false;
-        entry.snapshotLocation = null;
-        entry.notes = [entry.notes, 'Data dipulihkan ke snapshot sebelumnya'].filter(Boolean).join(' · ');
-        localStorage.setItem(STORAGE_KEYS.UPLOAD_LOG, JSON.stringify(history));
-        localStorage.removeItem(STORAGE_KEYS.ACTIVE_UPLOAD);
-        return { success: true, restoredCount: entry.previousCount || 0, filename: entry.filename, historyPersisted: true };
-      }
-      var snapshots = getSnapshots();
-      var key = entry.id || entry.timestamp;
-      var snapshot = snapshots[key];
-      if (!Array.isArray(snapshot)) {
-        return { success: false, reason: 'Snapshot pemulihan tidak tersedia untuk berkas ini.' };
-      }
-
-      // Restore invoices
-      saveInvoices(snapshot);
-      var rewardSnapshots = JSON.parse(localStorage.getItem(STORAGE_KEYS.REWARD_SNAPSHOTS) || '{}');
-      if (Object.prototype.hasOwnProperty.call(rewardSnapshots, key)) {
-        saveRewards(rewardSnapshots[key]);
-        delete rewardSnapshots[key];
-        localStorage.setItem(STORAGE_KEYS.REWARD_SNAPSHOTS, JSON.stringify(rewardSnapshots));
-      }
-      var paymentSnapshotKey = key + ':payments';
-      if (Object.prototype.hasOwnProperty.call(snapshots, paymentSnapshotKey)) {
-        savePaymentLedger(snapshots[paymentSnapshotKey]);
-        delete snapshots[paymentSnapshotKey];
-      }
-      var consignmentSnapshotKey = key + ':consignment';
-      if (Object.prototype.hasOwnProperty.call(snapshots, consignmentSnapshotKey)) {
-        saveConsignmentBalances(snapshots[consignmentSnapshotKey]);
-        delete snapshots[consignmentSnapshotKey];
-      }
-      var targetSnapshotKey = key + ':targets';
-      if (Object.prototype.hasOwnProperty.call(snapshots, targetSnapshotKey)) {
-        var targetSnapshot = snapshots[targetSnapshotKey];
-        var targetValues = targetSnapshot && targetSnapshot.targets ? targetSnapshot.targets : targetSnapshot;
-        var targetMetrics = targetSnapshot && Array.isArray(targetSnapshot.salesMonthly) ? targetSnapshot.salesMonthly : [];
-        var targetKeys = new Set(Object.keys(targetValues || {}));
-        targetMetrics.forEach(function (metric) { if (metric && metric.key) targetKeys.add(metric.key); });
-        var targetRecords = Array.from(targetKeys).map(function (targetKey) {
-          var parts = targetKey.split('|');
-          var metric = targetMetrics.find(function (row) { return row && row.key === targetKey; }) || {};
-          var target = Object.prototype.hasOwnProperty.call(targetValues || {}, targetKey) ? targetValues[targetKey] : null;
-          var targetSet = metric.targetSet !== false && target != null;
-          return {
-            key: targetKey,
-            target: targetSet ? target : null,
-            targetSet: targetSet,
-            salesId: metric.salesId || parts[0],
-            salesName: metric.salesName || '',
-            period: metric.period || parts[1],
-            data: {
-              salesName: metric.salesName || '',
-              targetSet: targetSet,
-              qty: metric.qty,
-              revenue: metric.revenue,
-              paid: metric.paid,
-              outstanding: metric.outstanding,
-              invoiceCount: metric.invoiceCount,
-              clientCount: metric.clientCount
-            }
-          };
-        });
-        saveTargets(targetRecords);
-        delete snapshots[targetSnapshotKey];
-      }
-
-      await pendingBackendWrites;
-
-      // Save internal audit log
-      addAuditLog({
-        action: 'ROLLBACK_UPLOAD',
-        uploadId: key,
-        filename: entry.filename,
-        timestamp: new Date().toISOString(),
-        restoredCount: snapshot.length,
-        revertedCount: entry.rowsIngested
-      });
-
-      // Keep the history row so the upload and its restoration remain auditable.
+      await root.FADE_AUTH.restoreMasterSnapshot(uploadId);
+      hydrateFromBackend(await root.FADE_AUTH.loadDataset());
       entry.status = 'RolledBack';
       entry.hasSnapshot = false;
+      entry.snapshotLocation = null;
       entry.notes = [entry.notes, 'Data dipulihkan ke snapshot sebelumnya'].filter(Boolean).join(' · ');
-      history[entryIndex] = entry;
-      localStorage.setItem(STORAGE_KEYS.UPLOAD_LOG, JSON.stringify(history));
-      var historyPersisted = true;
-      if (root.FADE_AUTH && getActiveSession()) {
-        try {
-          await root.FADE_AUTH.persistUploadHistory(entry);
-        } catch (historyError) {
-          historyPersisted = false;
-          console.warn('Data restored, but rollback status could not sync', historyError);
-        }
-      }
-      var previousUploadId = entry.previousUploadId;
-      var previousEntry = previousUploadId && getRollbackEntry(previousUploadId);
-      if (previousEntry && previousEntry.status === 'Success' && hasSnapshot(previousUploadId)) {
-        localStorage.setItem(STORAGE_KEYS.ACTIVE_UPLOAD, previousUploadId);
-      } else {
-        localStorage.removeItem(STORAGE_KEYS.ACTIVE_UPLOAD);
-      }
-
-      // Remove snapshot
-      delete snapshots[key];
-      delete snapshots[targetSnapshotKey];
-      localStorage.setItem(STORAGE_KEYS.SNAPSHOTS, JSON.stringify(snapshots));
-
-      return {
-        success: true,
-        restoredCount: snapshot.length,
-        filename: entry.filename,
-        historyPersisted: historyPersisted
-      };
+      replaceUploadHistory(history);
+      try { localStorage.removeItem(STORAGE_KEYS.ACTIVE_UPLOAD); } catch (e) {}
+      return { success: true, restoredCount: entry.previousCount || 0, filename: entry.filename, historyPersisted: true };
     } catch (e) {
       console.error('Failed to rollback upload', e);
       return { success: false, reason: e.message };
