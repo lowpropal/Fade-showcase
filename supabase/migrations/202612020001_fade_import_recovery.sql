@@ -7,8 +7,9 @@ create table if not exists public.fade_import_snapshots (
   created_by uuid not null default auth.uid() references auth.users (id)
 );
 
+alter table public.fade_import_snapshots enable row level security;
 revoke all on public.fade_import_snapshots from public, anon, authenticated;
-update public.fade_upload_history set has_snapshot = false;
+update public.fade_upload_history set has_snapshot = false where has_snapshot = true;
 
 create or replace function public.fade_import_master_dataset(payload jsonb)
 returns void
