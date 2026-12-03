@@ -1374,6 +1374,50 @@
         return 'bg-surface-1 text-text-secondary border-border-subtle';
       }
 
+      function getRoleSalesFilterNames() {
+        if (session.role === 'sales_manager' && FADE_ENGINE.getAruActiveSalesNames) {
+          return FADE_ENGINE.getAruActiveSalesNames();
+        }
+        return FADE_STORE.getUniqueSalesNames();
+      }
+
+      function getRoleSalesFilterLabel() {
+        return session.role === 'sales_manager' ? 'Semua anggota tim aktif' : 'Semua Sales';
+      }
+
+      function labelRoleSalesFilter(select) {
+        if (select && select.options.length && select.options[0].value === 'all') {
+          select.options[0].textContent = getRoleSalesFilterLabel();
+        }
+      }
+
+      function getRoleVisibleRewards(invoices) {
+        var rewards = FADE_STORE.getRewards ? FADE_STORE.getRewards() : [];
+        if (session.role !== 'sales_manager') return rewards;
+        var invoiceIds = new Set((invoices || []).map(function (invoice) { return String(invoice.id || invoice.invoice_id || '').trim(); }));
+        return rewards.filter(function (reward) {
+          var linkedIds = [reward.primaryInvoiceId, reward.primary_invoice_id, reward.invoiceId, reward.invoice_id];
+          var related = reward.relatedInvoiceIds || reward.related_invoice_ids || [];
+          linkedIds = linkedIds.concat(Array.isArray(related) ? related : String(related).split(/[;,|\s]+/));
+          return linkedIds.some(function (id) { return id && invoiceIds.has(String(id).trim()); });
+        });
+      }
+
+      function toScopedCollectionRow(payment) {
+        return {
+          id: payment.invoiceId,
+          invoice_id: payment.invoiceId,
+          store_name: payment.storeName,
+          invoice_date: payment.invoiceDate,
+          paymentId: payment.id,
+          paymentDate: payment.date,
+          paymentAmount: payment.amount,
+          collectorName: payment.salesName,
+          paymentOriginType: payment.originType,
+          paymentSourceType: payment.sourceType
+        };
+      }
+
       function showToast(msg, type) {
         var container = document.getElementById('toastContainer');
         var el = document.createElement('div');
@@ -1449,6 +1493,7 @@
         else selectedName = selectedStoreSearchName;
         var accessible = FADE_ENGINE.filterByScope(FADE_STORE.getInvoices(), session.role, session.salesName, 'all');
         var salesFilter = document.getElementById('storeSearchSalesFilter');
+        labelRoleSalesFilter(salesFilter);
         var asOf = FADE_ENGINE.resolvePeriod(currentPeriod, currentMode, '2026-11-22', customStartDate, customEndDate).asOf;
         if (session.role === 'admin' || session.role === 'sales_manager') {
           var salesOptions = Array.from(new Set(accessible.map(FADE_ENGINE.getCurrentSalesName).filter(Boolean))).sort(function (a, b) { return a.localeCompare(b, 'id'); });
@@ -1520,7 +1565,7 @@
           monthly[month].total += Number(inv.invoiceTotal || inv.invoice_total_idr || 0);
           monthly[month].count += 1;
         });
-        var rewards = (FADE_STORE.getRewards() || []).filter(function (reward) {
+        var rewards = getRoleVisibleRewards(storeInvoices).filter(function (reward) {
           var rewardStoreId = String(reward.storeId || reward.store_id || reward.clientId || reward.client_id || '').trim();
           if (selectedStore.id) return rewardStoreId === selectedStore.id;
           return String(reward.storeName || '').trim().toLocaleLowerCase('id-ID') === selectedName.toLocaleLowerCase('id-ID');
@@ -1557,6 +1602,7 @@
         var allRows = FADE_STORE.getConsignmentBalances ? FADE_STORE.getConsignmentBalances() : [];
         var search = String((document.getElementById('consignmentSearch') || {}).value || '').trim().toLocaleLowerCase('id-ID');
         var salesSelect = document.getElementById('consignmentSalesFilter');
+        labelRoleSalesFilter(salesSelect);
         var selectedSales = salesSelect ? salesSelect.value : 'all';
         var paymentSelect = document.getElementById('consignmentPaymentFilter');
         var selectedPayment = paymentSelect ? paymentSelect.value : 'all';
@@ -1638,7 +1684,7 @@
         if (salesSel) {
           var prevVal = salesSel.value;
           salesSel.innerHTML = '';
-          FADE_STORE.getUniqueSalesNames().forEach(function (name) {
+          getRoleSalesFilterNames().forEach(function (name) {
             var opt = document.createElement('option');
             opt.value = name;
             opt.textContent = name;
@@ -1737,8 +1783,8 @@
           var sel = document.createElement('select');
           sel.id = 'salesFilterSelect';
           sel.className = 'appearance-none w-full lg:w-auto min-w-0 h-11 lg:h-9 pl-3.5 pr-9 rounded-xl lg:rounded-lg bg-surface-1 border border-border-subtle text-text-primary hover:bg-surface-hover text-xs font-medium transition-colors focus:outline-none focus:border-accent cursor-pointer shadow-sm';
-          sel.innerHTML = '<option value="all">Semua Sales</option>';
-          FADE_STORE.getUniqueSalesNames().forEach(function (sName) {
+          sel.innerHTML = '<option value="all">' + getRoleSalesFilterLabel() + '</option>';
+          getRoleSalesFilterNames().forEach(function (sName) {
             var opt = document.createElement('option');
             opt.value = sName;
             opt.textContent = sName;
@@ -1757,7 +1803,8 @@
 
           var invoiceSalesSelect = document.getElementById('invoiceSalesFilter');
           if (invoiceSalesSelect) {
-            FADE_STORE.getUniqueSalesNames().forEach(function (sName) {
+            labelRoleSalesFilter(invoiceSalesSelect);
+            getRoleSalesFilterNames().forEach(function (sName) {
               var option = document.createElement('option');
               option.value = sName;
               option.textContent = sName;
@@ -1808,7 +1855,7 @@
 
       // Real Export Engine
       function getFilteredInvoicesForExport() {
-        var all = FADE_STORE.getInvoices();
+        var all = FADE_ENGINE.filterByScope(FADE_STORE.getInvoices(), session.role, session.salesName, 'all');
         var pContext = FADE_ENGINE.resolvePeriod(currentPeriod, currentMode, '2026-11-22', customStartDate, customEndDate);
         var searchEl = document.getElementById('invoiceSearchInput');
         var statusEl = document.getElementById('invoiceStatusFilter');
@@ -1872,6 +1919,8 @@
           userSales: session.salesName,
           salesMonthlyMetrics: FADE_STORE.getSalesMonthlyMetrics(),
           paymentLedger: FADE_STORE.getPaymentLedger(),
+          scopedCollectionPayments: FADE_STORE.getScopedCollectionPayments(),
+          scopedCollectionPaymentBasis: FADE_STORE.getScopedCollectionPaymentBasis(),
           selectedSales: invoiceSalesFilter,
           mode: currentMode,
           periode: currentPeriod,
@@ -2107,6 +2156,8 @@
           userSales: session.salesName,
           salesMonthlyMetrics: FADE_STORE.getSalesMonthlyMetrics(),
           paymentLedger: FADE_STORE.getPaymentLedger(),
+          scopedCollectionPayments: FADE_STORE.getScopedCollectionPayments(),
+          scopedCollectionPaymentBasis: FADE_STORE.getScopedCollectionPaymentBasis(),
           selectedSales: currentSalesFilter,
           mode: currentMode,
           periode: currentPeriod,
@@ -2172,7 +2223,8 @@
 
       function renderAdminAnalytics(summary, invoices) {
         if (window.FADE_TREND_CHART) {
-          window.FADE_TREND_CHART.setData(invoices, currentSalesFilter);
+          var trendInvoices = FADE_ENGINE.filterByAttribution(invoices, 'order', session.role, session.salesName, currentSalesFilter);
+          window.FADE_TREND_CHART.setData(trendInvoices, currentSalesFilter);
         } else {
           var elMonthlyRevenue = document.getElementById('chartMonthlyRevenue');
           if (elMonthlyRevenue) {
@@ -2225,7 +2277,7 @@
         var dot = document.getElementById('desktopNotifDot');
         if (!container) return;
 
-        var allInvs = invoices || FADE_STORE.getInvoices() || [];
+        var allInvs = FADE_ENGINE.filterByScope(invoices || FADE_STORE.getInvoices() || [], session.role, session.salesName, currentSalesFilter);
         var pContext = FADE_ENGINE.resolvePeriod(currentPeriod, currentMode, '2026-11-22', customStartDate, customEndDate);
         var criticalList = [];
 
@@ -2315,8 +2367,11 @@
         var targetHeader = document.querySelector('[data-comparison-target]');
         if (targetHeader) targetHeader.classList.toggle('hidden', !targetVisible);
         var comp = FADE_ENGINE.calculateComparison(invoices, targets, {
+          role: session.role,
           salesMonthlyMetrics: FADE_STORE.getSalesMonthlyMetrics(),
           paymentLedger: FADE_STORE.getPaymentLedger(),
+          scopedCollectionPayments: FADE_STORE.getScopedCollectionPayments(),
+          scopedCollectionPaymentBasis: FADE_STORE.getScopedCollectionPaymentBasis(),
           metric: activeCompMetric,
           mode: currentMode,
           periode: currentPeriod,
@@ -2454,7 +2509,7 @@
             var total = evalState.revenue;
             var paid = Number(inv.paid_total_idr != null ? inv.paid_total_idr : (inv.paidTotal || 0));
             var outstanding = evalState.sisa;
-            var sName = inv.sales_name || inv.salesName || '-';
+            var sName = session.role === 'sales_manager' ? FADE_ENGINE.getCurrentSalesName(inv) : (inv.sales_name || inv.salesName || '-');
             var picHandover = getInvoicePicHandover(inv);
             var store = inv.store_name || inv.storeName || '-';
             var dStr = inv.invoice_date || inv.date || '-';
@@ -4041,8 +4096,8 @@
         document.getElementById('profileModalName').textContent = session.name;
         document.getElementById('profileModalRole').textContent = session.title;
         document.getElementById('profileModalBadge').textContent = session.role === 'sales_manager' ? 'SALES MANAGER' : session.role.toUpperCase();
-        document.getElementById('profileModalScope').textContent = session.role === 'sales' ? ('Transaksi ' + session.salesName + ' (Own Data)') : 'Seluruh Transaksi & Target Tim';
-        document.getElementById('profileModalAccess').textContent = session.role === 'admin' ? 'Dashboard, Invoice, Upload Master Excel, dan pengelolaan transaksi' : (session.role === 'sales_manager' ? 'Dashboard dan Invoice seluruh Sales (Read-only)' : 'Dashboard dan Invoice milik sendiri (Read-only)');
+        document.getElementById('profileModalScope').textContent = session.role === 'admin' ? 'Seluruh transaksi & target' : (session.role === 'sales_manager' ? 'Transaksi & target tim aktif' : ('Transaksi & performa ' + session.salesName));
+        document.getElementById('profileModalAccess').textContent = session.role === 'admin' ? 'Dashboard, Invoice, Upload Master Excel, dan pengelolaan transaksi' : (session.role === 'sales_manager' ? 'Dashboard, invoice tim aktif, dan Collection limpahan (read-only)' : 'Dashboard dan invoice milik sendiri (read-only)');
         profileModalBackdrop.classList.remove('hidden');
         profileModal.classList.remove('hidden');
         setTimeout(function () { profileModal.classList.remove('translate-x-full'); }, 10);
@@ -4216,6 +4271,8 @@
           selectedSales: currentSalesFilter,
           salesMonthlyMetrics: FADE_STORE.getSalesMonthlyMetrics(),
           paymentLedger: FADE_STORE.getPaymentLedger(),
+          scopedCollectionPayments: FADE_STORE.getScopedCollectionPayments(),
+          scopedCollectionPaymentBasis: FADE_STORE.getScopedCollectionPaymentBasis(),
           mode: currentMode,
           periode: currentPeriod,
           snapshot: '2026-11-22',
@@ -4283,6 +4340,9 @@
           drawerTitle.textContent = (metricTitles[kpiType] || 'Rincian Transaksi') + (kpiType === 'pembayaran' && activePaymentGroup !== 'all' ? ' · ' + paymentGroupLabels[activePaymentGroup] : '');
           var metricRows = kpiType === 'pembayaran'
             ? drawerSummary.paymentTransactions.filter(function (payment) { return activePaymentGroup === 'all' || payment.originType === activePaymentGroup; }).map(function (payment) {
+                if (session.role === 'sales_manager' || session.role === 'sales') {
+                  return toScopedCollectionRow(payment);
+                }
                 var invoice = allInvoices.find(function (item) { return String(item.id || item.invoice_id) === String(payment.invoiceId); }) || {};
                 return Object.assign({}, invoice, {
                   id: payment.invoiceId,
@@ -4321,7 +4381,8 @@
           } else {
             var visibleMetricRows = kpiType === 'invoices' ? metricRows : metricRows.slice(0, 100);
             visibleMetricRows.forEach(function (inv) {
-              var st = FADE_ENGINE.evaluateInvoiceState(inv, pContext.asOf);
+              var isCollectionRow = kpiType === 'pembayaran' && (session.role === 'sales_manager' || session.role === 'sales');
+              var st = isCollectionRow ? null : FADE_ENGINE.evaluateInvoiceState(inv, pContext.asOf);
               var card = document.createElement('div');
               card.className = 'p-3 rounded-lg bg-surface-2 border border-border-subtle flex flex-col gap-1 transition-colors hover:border-accent/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent active:border-accent/60';
               card.tabIndex = 0;
@@ -4336,11 +4397,13 @@
               var paidValue = Number(inv.paymentAmount != null ? inv.paymentAmount : (inv.paid_total_idr != null ? inv.paid_total_idr : (inv.paidTotal || 0)));
               var paymentOwner = inv.collectorName || FADE_ENGINE.getPaymentSalesName(inv);
               var paymentOrigin = kpiType === 'pembayaran'
-                ? (drawerSummary.paymentBasis === 'invoice_snapshot' ? 'Sales KPI pembayaran pada master: ' : 'Sales penagih: ') + paymentOwner + ' · Pemilik order: ' + (inv.orderOwnerName || 'Belum terpetakan')
+                ? ((session.role === 'sales_manager' || session.role === 'sales')
+                  ? (paymentGroupLabels[inv.paymentOriginType] || 'Collection') + ' · Sales penagih: ' + paymentOwner
+                  : (drawerSummary.paymentBasis === 'invoice_snapshot' ? 'Sales KPI pembayaran pada master: ' : 'Sales penagih: ') + paymentOwner + ' · Pemilik order: ' + (inv.orderOwnerName || 'Belum terpetakan'))
                 : '';
               var contribution = kpiType === 'qty' || kpiType === 'achievement'
                 ? qtyValue.toLocaleString('id-ID') + ' pcs'
-                : (kpiType === 'pembayaran' ? (drawerSummary.paymentBasis === 'invoice_snapshot' ? 'Total terbayar Rp ' : 'Transaksi Rp ') + paidValue.toLocaleString('id-ID') : 'Rp ' + st.revenue.toLocaleString('id-ID'));
+                : (kpiType === 'pembayaran' ? ((drawerSummary.paymentBasis === 'invoice_snapshot' ? 'Total terbayar Rp ' : 'Transaksi Rp ') + paidValue.toLocaleString('id-ID')) : 'Rp ' + st.revenue.toLocaleString('id-ID'));
               var invoiceDateDetails = kpiType === 'pembayaran'
                 ? '<div class="grid grid-cols-2 gap-2 text-[10px] text-text-muted"><div><span class="block">Tanggal terbit</span><strong class="text-text-secondary">' + esc(invDate2) + '</strong></div><div><span class="block">' + (drawerSummary.paymentBasis === 'invoice_snapshot' ? 'Tanggal bayar terakhir' : 'Tanggal bayar') + '</span><strong class="text-text-secondary">' + esc(formatPaymentDate(paymentDate2)) + '</strong></div></div>'
                 : '<div class="flex items-center justify-between gap-3 text-text-muted text-[11px]"><span class="min-w-0 truncate">' + esc(invNum2) + ' · ' + esc(invDate2) + '</span><span>' + esc(st.status) + '</span></div>';
@@ -4351,16 +4414,16 @@
                 '</div>' +
                 '<div class="flex items-center justify-between gap-3 text-text-muted text-[11px]">' +
                   '<span class="min-w-0 truncate">' + esc(invNum2) + '</span>' +
-                  '<span>' + esc(st.status) + '</span>' +
+                  '<span>' + (isCollectionRow ? 'Collection' : esc(st.status)) + '</span>' +
                 '</div>' +
                 invoiceDateDetails +
                 (kpiType === 'pembayaran' ? '<div class="text-[10px] font-medium text-accent">' + esc(paymentOrigin) + '</div>' : '') +
-                '<span class="mt-1 inline-flex items-center gap-1 text-[10px] font-semibold text-accent">Detail invoice <span aria-hidden="true">→</span></span>';
-              card.addEventListener('click', function () { openKpiInvoiceDetail(invNum2, kpiType); });
+                '<span class="mt-1 inline-flex items-center gap-1 text-[10px] font-semibold text-accent">' + (session.role === 'sales_manager' && kpiType === 'pembayaran' ? 'Detail Collection' : 'Detail invoice') + ' <span aria-hidden="true">→</span></span>';
+              card.addEventListener('click', function () { openKpiInvoiceDetail(invNum2, kpiType, inv); });
               card.addEventListener('keydown', function (event) {
                 if (event.key === 'Enter' || event.key === ' ') {
                   event.preventDefault();
-                  openKpiInvoiceDetail(invNum2, kpiType);
+                  openKpiInvoiceDetail(invNum2, kpiType, inv);
                 }
               });
               drawerContent.appendChild(card);
@@ -4378,6 +4441,7 @@
 
       function openSalesPerformance(salesName, focusBack) {
         if (!salesName || (session.role !== 'admin' && session.role !== 'sales_manager')) return;
+        if (session.role === 'sales_manager' && !FADE_ENGINE.isAruActiveSalesName(salesName)) return;
         if (drawer.classList.contains('hidden')) drawerOpener = document.activeElement;
         kpiDrawerReturnState = null;
         document.getElementById('kpiStoreDirectoryBtn').classList.add('hidden');
@@ -4389,6 +4453,8 @@
           userSales: session.salesName,
           salesMonthlyMetrics: FADE_STORE.getSalesMonthlyMetrics(),
           paymentLedger: FADE_STORE.getPaymentLedger(),
+          scopedCollectionPayments: FADE_STORE.getScopedCollectionPayments(),
+          scopedCollectionPaymentBasis: FADE_STORE.getScopedCollectionPaymentBasis(),
           selectedSales: salesName,
           mode: currentMode,
           periode: currentPeriod,
@@ -4399,8 +4465,11 @@
         var performanceAttribution = activeCompMetric === 'outstanding' ? 'current' : 'order';
         var invoices = activeCompMetric === 'pembayaran'
           ? summary.paymentTransactions.map(function (payment) {
+              if (session.role === 'sales_manager') {
+                return toScopedCollectionRow(payment);
+              }
               var invoice = allInvoices.find(function (item) { return String(item.id || item.invoice_id) === String(payment.invoiceId); }) || {};
-              return Object.assign({}, invoice, { id: payment.invoiceId, paymentId: payment.id, paymentDate: payment.date, paymentAmount: payment.amount, collectorName: payment.salesName, paymentSourceType: payment.sourceType });
+              return Object.assign({}, invoice, { id: payment.invoiceId, paymentId: payment.id, paymentDate: payment.date, paymentAmount: payment.amount, collectorName: payment.salesName, paymentOriginType: payment.originType, paymentSourceType: payment.sourceType });
             })
           : FADE_ENGINE.filterByAttribution(allInvoices, performanceAttribution, session.role, session.salesName, salesName).filter(function (invoice) {
           var date = invoice.invoice_date || invoice.date || '';
@@ -4430,9 +4499,9 @@
             ? '<span class="grid grid-cols-2 gap-2 text-[10px] text-text-muted"><span><span class="block">' + (summary.paymentBasis === 'invoice_snapshot' ? 'Tanggal bayar terakhir' : 'Tanggal bayar') + '</span><strong class="text-text-secondary">' + esc(formatPaymentDate(lastPaymentDate)) + '</strong></span><span><span class="block">Tanggal terbit</span><strong class="text-text-secondary">' + esc(invoiceDate) + '</strong></span></span>'
             : invoiceDate;
           var invoiceMeta = activeCompMetric === 'pembayaran'
-            ? '<span class="mt-1 flex items-center justify-between gap-3 text-[11px] text-text-muted"><span class="truncate">' + esc(id) + '</span><span>' + (summary.paymentBasis === 'invoice_snapshot' ? 'Sales KPI pembayaran: ' : 'Penagih: ') + esc(invoice.collectorName || '-') + '</span></span>' + dateSummary + (summary.paymentBasis === 'invoice_snapshot' ? '<span class="block text-[10px] text-text-muted">Total terbayar invoice; bukan rincian cicilan.</span>' : '')
+            ? '<span class="mt-1 flex items-center justify-between gap-3 text-[11px] text-text-muted"><span class="truncate">' + esc(id) + '</span><span>' + (session.role === 'sales_manager' ? 'Sales penagih: ' : (summary.paymentBasis === 'invoice_snapshot' ? 'Sales KPI pembayaran: ' : 'Penagih: ')) + esc(invoice.collectorName || '-') + '</span></span>' + dateSummary + (summary.paymentBasis === 'invoice_snapshot' ? '<span class="block text-[10px] text-text-muted">Total terbayar invoice; bukan rincian cicilan.</span>' : '')
             : '<span class="mt-1 flex items-center justify-between gap-3 text-[11px] text-text-muted"><span class="truncate">' + esc(id) + ' · ' + esc(dateSummary) + '</span><span>' + esc(state.status) + '</span></span>';
-          return '<button type="button" data-sales-invoice="' + esc(id) + '" class="w-full p-3 rounded-lg bg-surface-2 border border-border-subtle text-left hover:border-accent/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent transition-colors"><span class="flex items-center justify-between gap-3"><strong class="min-w-0 truncate text-text-primary">' + esc(invoice.store_name || invoice.storeName || 'Toko') + '</strong><strong class="shrink-0 text-text-primary tabular-nums">' + contribution + '</strong></span>' + invoiceMeta + '<span class="mt-1 block text-[10px] font-semibold text-accent">Detail invoice →</span></button>';
+          return '<button type="button" data-sales-invoice="' + esc(id) + '" data-payment-id="' + esc(invoice.paymentId || '') + '" class="w-full p-3 rounded-lg bg-surface-2 border border-border-subtle text-left hover:border-accent/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent transition-colors"><span class="flex items-center justify-between gap-3"><strong class="min-w-0 truncate text-text-primary">' + esc(invoice.store_name || invoice.storeName || 'Toko') + '</strong><strong class="shrink-0 text-text-primary tabular-nums">' + contribution + '</strong></span>' + invoiceMeta + '<span class="mt-1 block text-[10px] font-semibold text-accent">' + (activeCompMetric === 'pembayaran' && session.role === 'sales_manager' ? 'Detail Collection' : 'Detail invoice') + ' →</span></button>';
         }).join('') : '<p class="p-4 rounded-lg bg-surface-2 border border-border-subtle text-text-muted">' + (activeCompMetric === 'pembayaran' && !summary.paymentDataAvailable ? 'Data pembayaran belum tersedia pada sumber master.' : (activeCompMetric === 'pembayaran' && summary.paymentBasis === 'invoice_snapshot' ? 'Tidak ada invoice dengan tanggal bayar terakhir pada periode yang dipilih.' : 'Tidak ada invoice untuk Sales ini pada periode yang dipilih.')) + '</p>';
         var paymentCaveat = activeCompMetric === 'pembayaran' && summary.paymentBasis === 'invoice_snapshot'
           ? '<p class="rounded-lg border border-border-subtle bg-surface-2 p-3 text-[11px] leading-relaxed text-text-muted">Nilai per invoice memakai total terbayar dan tanggal bayar terakhir, bukan rincian cicilan.</p>'
@@ -4444,8 +4513,27 @@
         drawerContent.querySelectorAll('[data-sales-invoice]').forEach(function (button) {
           button.addEventListener('click', function () {
             kpiDrawerReturnState = { kpiType: 'sales-performance', salesName: salesName, invoiceId: button.getAttribute('data-sales-invoice'), scrollTop: drawerContent.scrollTop };
+            if (session.role === 'sales_manager' && activeCompMetric === 'pembayaran') {
+              var payment = summary.paymentTransactions.find(function (row) { return String(row.id || '') === String(button.getAttribute('data-payment-id') || ''); });
+              if (payment) {
+                openKpiInvoiceDetail(payment.invoiceId, 'pembayaran', {
+                  paymentAmount: payment.amount,
+                  paymentDate: payment.date,
+                  collectorName: payment.salesName,
+                  paymentOriginType: payment.originType,
+                  paymentSourceType: payment.sourceType,
+                  storeName: payment.storeName,
+                  invoiceDate: payment.invoiceDate
+                });
+              }
+              return;
+            }
             var target = FADE_STORE.getInvoices().find(function (invoice) { return (invoice.invoice_id || invoice.id) === kpiDrawerReturnState.invoiceId; });
-            if (target && (session.role === 'admin' || session.role === 'sales_manager' || (target.sales_name || target.salesName) === session.salesName)) openInvoiceRewardDrawer(kpiDrawerReturnState.invoiceId);
+            if (target && session.role === 'sales_manager' && activeCompMetric === 'pembayaran') {
+              openKpiInvoiceDetail(kpiDrawerReturnState.invoiceId, 'pembayaran', target);
+            } else if (target && (session.role === 'admin' || session.role === 'sales_manager' || (target.sales_name || target.salesName) === session.salesName)) {
+              openInvoiceRewardDrawer(kpiDrawerReturnState.invoiceId);
+            }
           });
         });
         if (focusBack !== false) setTimeout(function () { drawerBackBtn.focus(); }, 20);
@@ -4461,7 +4549,7 @@
         FADE_STORE_DRAWER.openDirectory({
           periodInvoices: periodInvoices,
           allInvoices: allInvoices,
-          rewards: FADE_STORE.getRewards ? FADE_STORE.getRewards() : [],
+          rewards: getRoleVisibleRewards(allInvoices),
           snapshot: pContext.asOf,
           onInvoice: function (invoiceId, storeName) {
             kpiDrawerReturnState = { kpiType: 'store', storeName: storeName, invoiceId: invoiceId, scrollTop: 0 };
@@ -4482,8 +4570,32 @@
         }, 0);
       }
 
-      function openKpiInvoiceDetail(invoiceId, kpiType) {
+      function openKpiInvoiceDetail(invoiceId, kpiType, paymentRecord) {
         kpiDrawerReturnState = { kpiType: kpiType, paymentGroup: activePaymentGroup, scrollTop: drawerContent.scrollTop, invoiceId: invoiceId };
+        if (kpiType === 'pembayaran' && (session.role === 'sales_manager' || session.role === 'sales')) {
+          var amount = Number(paymentRecord && (paymentRecord.paymentAmount != null ? paymentRecord.paymentAmount : paymentRecord.amount) || 0);
+          var paymentDate = paymentRecord && (paymentRecord.paymentDate || paymentRecord.date) || '';
+          var collector = paymentRecord && (paymentRecord.collectorName || paymentRecord.salesName) || '';
+          var paymentOrigin = paymentRecord && (paymentRecord.paymentOriginType || paymentRecord.originType) || 'unknown';
+          var storeName = paymentRecord && (paymentRecord.storeName || paymentRecord.store_name) || '-';
+          var invoiceDate = paymentRecord && (paymentRecord.invoiceDate || paymentRecord.invoice_date) || '';
+          var sourceType = paymentRecord && (paymentRecord.paymentSourceType || paymentRecord.sourceType) || 'unavailable';
+          drawerTitle.textContent = 'Rincian Collection';
+          drawerSubtitle.textContent = invoiceId + ' · ' + storeName;
+          drawerBackBtn.setAttribute('aria-label', 'Kembali ke rincian Collection');
+          drawerContent.innerHTML = '<section class="grid grid-cols-2 gap-3 p-3.5 rounded-lg bg-surface-2 border border-border-subtle text-xs" aria-label="Rincian pembayaran yang ditangani tim Aru">' +
+            '<div><span class="block text-text-muted">Asal Collection</span><strong class="text-text-primary">' + (paymentOrigin === 'own' ? 'Order sendiri' : (paymentOrigin === 'handover' ? 'Hasil limpahan' : 'Belum terpetakan')) + '</strong></div>' +
+            '<div><span class="block text-text-muted">Sales penagih</span><strong class="text-text-primary">' + esc(collector || '-') + '</strong></div>' +
+            '<div><span class="block text-text-muted">Tanggal invoice</span><strong class="text-text-primary">' + esc(formatShortIdDate(invoiceDate)) + '</strong></div>' +
+            '<div><span class="block text-text-muted">' + (sourceType === 'ledger' ? 'Tanggal bayar' : 'Tanggal bayar terakhir') + '</span><strong class="text-text-primary">' + esc(formatPaymentDate(paymentDate)) + '</strong></div>' +
+            '<div class="col-span-2"><span class="block text-text-muted">' + (sourceType === 'ledger' ? 'Nominal pembayaran' : 'Total terbayar invoice') + '</span><strong class="text-text-primary">Rp ' + amount.toLocaleString('id-ID') + '</strong></div>' +
+            '</section>';
+          document.getElementById('kpiStoreDirectoryBtn').classList.add('hidden');
+          drawer.classList.remove('hidden');
+          drawerBackdrop.classList.remove('hidden');
+          requestAnimationFrame(function () { drawer.classList.remove('translate-x-full'); });
+          return;
+        }
         var invoice = FADE_STORE.getInvoices().find(function (item) { return (item.id || item.invoice_id) === invoiceId; });
         if (!invoice) return;
         var state = FADE_ENGINE.evaluateInvoiceState(invoice, '2026-11-22');

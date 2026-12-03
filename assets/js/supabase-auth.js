@@ -136,6 +136,8 @@
   }
 
   async function loadDataset() {
+    var activeSession = root.FADE_STORE && root.FADE_STORE.getActiveSession ? root.FADE_STORE.getActiveSession() : null;
+    var needsScopedCollection = activeSession && (activeSession.role === 'sales_manager' || activeSession.role === 'sales');
     var results = await Promise.all([
       fetchAllRows(function () { return client.from('fade_invoices').select('*').order('invoice_date', { ascending: false }).order('id'); }),
       fetchAllRows(function () { return client.from('fade_targets').select('*').order('period').order('sales_id'); }),
@@ -146,11 +148,27 @@
         if (error && (error.code === '42P01' || error.code === 'PGRST205')) return [];
         throw error;
       }),
-      fetchAllRows(function () { return client.from('fade_payment_ledger').select('*').order('payment_date').order('id'); }).catch(function (error) {
+      needsScopedCollection ? Promise.resolve([]) : fetchAllRows(function () { return client.from('fade_payment_ledger').select('*').order('payment_date').order('id'); }).catch(function (error) {
         if (error && (error.code === '42P01' || error.code === 'PGRST205')) return [];
         throw error;
       })
     ]);
+
+    var scopedCollection = { basis: 'unavailable', payments: [] };
+    if (needsScopedCollection) {
+      try {
+        var collectionResult = await client.rpc('fade_scoped_collection_payments');
+        if (collectionResult.error) throw collectionResult.error;
+        if (collectionResult.data && Array.isArray(collectionResult.data.payments)) {
+          scopedCollection = {
+            basis: collectionResult.data.basis || 'unavailable',
+            payments: collectionResult.data.payments
+          };
+        }
+      } catch (collectionError) {
+        console.warn('Scoped Collection summary is unavailable for this role.', collectionError);
+      }
+    }
 
     return {
       invoices: results[0].map(function (row) {
@@ -228,7 +246,9 @@
           salesId: row.sales_id,
           salesName: data.salesName || data.sales_name || ''
         });
-      })
+      }),
+      scopedCollectionPayments: scopedCollection.payments,
+      scopedCollectionPaymentBasis: scopedCollection.basis
     };
   }
 
