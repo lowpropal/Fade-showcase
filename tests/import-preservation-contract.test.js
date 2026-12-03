@@ -22,6 +22,7 @@ for (const [sheet, message] of [
 assert.match(admin, /preserveSalesMonthlyValues\(newTargets, FADE_STORE\.getSalesMonthlyMetrics\(\)\)/, 'Sales_Monthly import must merge blanks by Sales/month key');
 assert.match(admin, /preserveRewardValues\(newRewards, FADE_STORE\.getRewards\(\)\)/, 'reward import must merge blank/invalid fields by Reward_ID');
 assert.match(admin, /previous\[property\] != null/, 'blank Consignment fields must retain the previous client/SKU values');
+assert.equal((admin.match(/existingBalances: FADE_STORE\.getConsignmentBalances\(\)/g) || []).length, 2, 'both master and standalone Consignment imports must reuse existing server IDs');
 assert.match(admin, /function keepPrevious\(field, value\)[\s\S]{0,120}missingFields\.has\(field\) && existingInvoice/, 'blank invoice fields must retain the prior Invoice_ID values');
 assert.match(admin, /existingInvoicesById = new Map\(FADE_STORE\.getInvoices\(\)\.map\(function \(invoice\)[\s\S]{0,180}String\(invoice\.id \|\| ''\)\.trim\(\) \|\| String\(invoice\.invoice_id \|\| ''\)\.trim\(\)/, 'Admin must normalize stored Invoice_ID values before merge lookup');
 assert.match(admin, /existingInvoicesById\.get\(String\(r\.invoice_id \|\| ''\)\.trim\(\)\)/, 'Admin must use the normalized stable ID when finding the existing invoice');

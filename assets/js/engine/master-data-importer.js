@@ -550,6 +550,13 @@
 
   function parseConsignmentBalances(rawRows, salesList, storeSummaryRows, options) {
     options = options || {};
+    var existingBalanceIds = new Map();
+    (Array.isArray(options.existingBalances) ? options.existingBalances : []).forEach(function (balance) {
+      var clientId = String(balance.clientId || balance.client_id || '').trim();
+      var sku = String(balance.sku || '').trim();
+      var id = String(balance.id || '').trim();
+      if (clientId && sku && id) existingBalanceIds.set(clientId + '\u0000' + sku, id);
+    });
     var rows = readSheetObjects(rawRows, ['client_id', 'nama_toko', 'sku', 'qty_sisa']);
     var salesByName = buildSalesMap(salesList);
     var storeSummaryByClient = new Map();
@@ -638,8 +645,9 @@
         return;
       }
       var storeSummary = storeSummaryByClient.get(clientId) || {};
+      var existingId = existingBalanceIds.get(clientId + '\u0000' + sku);
       var record = {
-        id: clientId + ':' + sku,
+        id: existingId || clientId + ':' + sku,
         _sourceRow: row._sourceRow,
         _missingFields: Object.keys(row).filter(function (key) {
           return key.charAt(0) !== '_' && (row[key] == null || String(row[key]).trim() === '');

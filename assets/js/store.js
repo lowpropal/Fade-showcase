@@ -642,6 +642,7 @@
 
   async function saveUploadWithSnapshotAsync(newInvoices, entry, newRewards, newTargets, newPaymentLedger, newConsignment, salesRoster) {
     if (root.FADE_AUTH && getActiveSession()) {
+      var datasetPersisted = false;
       try {
         entry.previousCount = getInvoices().length;
         entry.previousUploadId = getRollbackCandidateId();

@@ -172,3 +172,16 @@ assert.equal(consignment.length, 2, 'valid Consignment rows continue even when a
 assert.equal(consignment[0].id, 'CLI-1:SKU-A');
 assert.equal(consignment[1].salesId, null, 'No Sales remains explicitly unassigned');
 assert.match(consignment.warnings[0], /Consignment_Saldo baris 3: Client_ID, SKU, atau Nama_Toko kosong; baris dilewati/);
+
+const consignmentWithExistingIds = context.FADE_MASTER_IMPORTER.parseConsignmentBalances([
+  ['Client_ID', 'Nama_Toko', 'SKU', 'Qty_Titip', 'Qty_terbayar', 'Qty_Retur_Rusak', 'Qty_Sisa', 'Subtotal_Sisa_IDR', 'Sales_Saat_Ini'],
+  ['CLI-1', 'Toko Satu', 'SKU-A', 5, 2, 0, 3, 300, 'Aru'],
+  ['CLI-3', 'Toko Tiga', 'SKU-C', 1, 0, 0, 1, 100, 'Aru']
+], [{ id: 'SLS-ARU', name: 'Aru' }], null, {
+  allowUnmappedSales: true,
+  existingBalances: [
+    { id: 'legacy-consignment-1', clientId: 'CLI-1', sku: 'SKU-A' }
+  ]
+});
+assert.equal(consignmentWithExistingIds[0].id, 'legacy-consignment-1', 'matching Client_ID + SKU updates the existing server row ID');
+assert.equal(consignmentWithExistingIds[1].id, 'CLI-3:SKU-C', 'new Client_ID + SKU pairs receive a stable deterministic ID');
