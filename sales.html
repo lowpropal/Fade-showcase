@@ -1510,6 +1510,8 @@
           selectedSales: session.salesName,
           salesMonthlyMetrics: FADE_STORE.getSalesMonthlyMetrics(),
           paymentLedger: FADE_STORE.getPaymentLedger(),
+          scopedCollectionPayments: FADE_STORE.getScopedCollectionPayments(),
+          scopedCollectionPaymentBasis: FADE_STORE.getScopedCollectionPaymentBasis(),
           mode: currentMode,
           periode: currentPeriod,
           snapshot: '2026-11-22',
@@ -1698,14 +1700,8 @@
       function getSalesAccessibleInvoices(invoices) {
         var currentPic = FADE_ENGINE.filterByScope(invoices, 'sales', session.salesName, session.salesName);
         var orderInvoices = FADE_ENGINE.filterByAttribution(invoices, 'order', 'sales', session.salesName, session.salesName);
-        var paymentInvoices = FADE_ENGINE.filterByAttribution(invoices, 'payment', 'sales', session.salesName, session.salesName);
-        var collectedInvoiceIds = new Set(FADE_STORE.getPaymentLedger().filter(function (payment) {
-          return String(payment.salesName || payment.sales_name || '').trim().toLocaleLowerCase('id-ID') === String(session.salesName || '').trim().toLocaleLowerCase('id-ID');
-        }).map(function (payment) { return String(payment.invoiceId || payment.invoice_id || '').trim(); }));
         var byId = new Map();
-        currentPic.concat(orderInvoices, paymentInvoices, invoices.filter(function (invoice) {
-          return collectedInvoiceIds.has(String(invoice.id || invoice.invoice_id || '').trim());
-        })).forEach(function (invoice) {
+        currentPic.concat(orderInvoices).forEach(function (invoice) {
           var id = String(invoice.id || invoice.invoice_id || '').trim();
           if (id) byId.set(id, invoice);
         });
@@ -2001,12 +1997,43 @@
       }
 
       var dashboardPreviewReturnHash = '#dashboard';
-      function openDashboardInvoicePreview(invoiceId, returnHash) {
+      function openDashboardInvoicePreview(invoiceId, returnHash, collectionRecord) {
+        if (collectionRecord) {
+          var sourceType = collectionRecord.sourceType || 'unavailable';
+          var originType = collectionRecord.originType || 'unknown';
+          var collectionDialog = document.getElementById('dashboardInvoicePreview');
+          collectionDialog.querySelector('h2').textContent = 'Rincian Collection';
+          document.getElementById('dashboardPreviewInvoiceId').textContent = invoiceId;
+          document.getElementById('dashboardPreviewStore').textContent = collectionRecord.storeName || '-';
+          document.getElementById('dashboardPreviewDate').textContent = formatShortIdDate(collectionRecord.invoiceDate || '');
+          document.getElementById('dashboardPreviewStatus').textContent = originType === 'own' ? 'Order sendiri' : (originType === 'handover' ? 'Hasil limpahan' : 'Belum terpetakan');
+          document.getElementById('dashboardPreviewTotal').textContent = 'Rp ' + Number(collectionRecord.amount || 0).toLocaleString('id-ID');
+          document.getElementById('dashboardPreviewOutstanding').textContent = collectionRecord.salesName || '-';
+          document.getElementById('dashboardPreviewDate').previousElementSibling.textContent = 'Tanggal invoice';
+          document.getElementById('dashboardPreviewStatus').previousElementSibling.textContent = 'Asal Collection';
+          document.getElementById('dashboardPreviewTotal').previousElementSibling.textContent = sourceType === 'ledger' ? 'Nominal pembayaran' : 'Total terbayar invoice';
+          document.getElementById('dashboardPreviewOutstanding').previousElementSibling.textContent = 'Sales penagih';
+          collectionDialog.querySelector('.p-5.flex > p').textContent = sourceType === 'ledger'
+            ? 'Ringkasan pembayaran dari transaksi ledger.'
+            : 'Ringkasan pembayaran invoice menurut tanggal bayar terakhir.';
+          document.getElementById('dashboardPreviewFullDetail').classList.add('hidden');
+          activeDetailInvoiceId = null;
+          dashboardPreviewReturnHash = returnHash || '#dashboard';
+          collectionDialog.showModal();
+          return;
+        }
         var invoice = FADE_STORE.getInvoices().find(function (item) {
           return (item.invoice_id || item.id) === invoiceId;
         });
         if (!invoice) return;
         var state = FADE_ENGINE.evaluateInvoiceState(invoice, '2026-11-22');
+        document.getElementById('dashboardInvoicePreview').querySelector('h2').textContent = 'Ringkasan Invoice';
+        document.getElementById('dashboardPreviewDate').previousElementSibling.textContent = 'Tanggal';
+        document.getElementById('dashboardPreviewStatus').previousElementSibling.textContent = 'Status';
+        document.getElementById('dashboardPreviewTotal').previousElementSibling.textContent = 'Total Tagihan';
+        document.getElementById('dashboardPreviewOutstanding').previousElementSibling.textContent = 'Sisa Tagihan';
+        document.querySelector('#dashboardInvoicePreview .p-5.flex > p').textContent = 'Ringkasan dari Dashboard. Detail lengkap dan reward tersedia di menu Invoice.';
+        document.getElementById('dashboardPreviewFullDetail').classList.remove('hidden');
         document.getElementById('dashboardPreviewInvoiceId').textContent = invoiceId;
         document.getElementById('dashboardPreviewStore').textContent = invoice.store_name || invoice.storeName || '-';
         document.getElementById('dashboardPreviewDate').textContent = formatShortIdDate(invoice.invoice_date || invoice.date);
@@ -2031,6 +2058,7 @@
         var summary = FADE_ENGINE.calculateSummary(invoices, FADE_STORE.getTargets(), {
           role: 'sales', userSales: session.salesName, selectedSales: session.salesName,
           salesMonthlyMetrics: FADE_STORE.getSalesMonthlyMetrics(), paymentLedger: FADE_STORE.getPaymentLedger(),
+          scopedCollectionPayments: FADE_STORE.getScopedCollectionPayments(), scopedCollectionPaymentBasis: FADE_STORE.getScopedCollectionPaymentBasis(),
           mode: currentMode, periode: currentPeriod, snapshot: '2026-11-22', startDate: customStartDate, endDate: customEndDate
         });
         var asOf = summary.portfolioAsOf;
@@ -2131,6 +2159,8 @@
           selectedSales: session.salesName,
           salesMonthlyMetrics: FADE_STORE.getSalesMonthlyMetrics(),
           paymentLedger: FADE_STORE.getPaymentLedger(),
+          scopedCollectionPayments: FADE_STORE.getScopedCollectionPayments(),
+          scopedCollectionPaymentBasis: FADE_STORE.getScopedCollectionPaymentBasis(),
           mode: currentMode,
           periode: currentPeriod,
           snapshot: '2026-11-22',
@@ -2154,16 +2184,18 @@
           });
         } else if (kpiType === 'pembayaran') {
           baseList = summary.paymentTransactions.filter(function (payment) { return activePaymentGroup === 'all' || payment.originType === activePaymentGroup; }).map(function (payment) {
-            var invoice = invoices.find(function (item) { return String(item.id || item.invoice_id) === String(payment.invoiceId); }) || {};
-            return Object.assign({}, invoice, {
+            return {
               id: payment.invoiceId,
+              invoice_id: payment.invoiceId,
+              storeName: payment.storeName,
+              invoiceDate: payment.invoiceDate,
               paymentId: payment.id || '',
               paymentDate: payment.date,
               paymentAmount: payment.amount,
               collectorName: payment.salesName,
-              orderOwnerName: payment.orderSalesName,
+              paymentOriginType: payment.originType,
               paymentSourceType: payment.sourceType
-            });
+            };
           });
         } else if (kpiType === 'invoices') {
           baseList = scopedAll.filter(function (i) {
@@ -2234,16 +2266,16 @@
         }
         document.getElementById('drillRatioBar').parentElement.classList.toggle('hidden', !(kpiType === 'achievement' && summary.achievement != null));
 
-        document.getElementById('drillAttributionHeading').textContent = kpiType === 'outstanding' || kpiType === 'invoices' ? 'PEMILIK ORDER / PIC SEKARANG' : (kpiType === 'pembayaran' ? 'SALES PEMBAYARAN / PEMILIK ORDER' : 'PEMILIK ORDER');
+        document.getElementById('drillAttributionHeading').textContent = kpiType === 'outstanding' || kpiType === 'invoices' ? 'PEMILIK ORDER / PIC SEKARANG' : (kpiType === 'pembayaran' ? 'SALES PENAGIH / ASAL COLLECTION' : 'PEMILIK ORDER');
 
         document.getElementById('drillDatePill').innerHTML = '<span class="material-symbols-outlined text-[15px] text-accent">calendar_today</span><span>' + (kpiType === 'outstanding' ? 'Posisi per ' + formatShortIdDate(metricAsOf) : filterDateLabel.textContent) + '</span>';
         var drillHeaders = document.querySelectorAll('#viewKpiDrilldown thead th');
         if (drillHeaders.length >= 8) {
           drillHeaders[2].textContent = kpiType === 'pembayaran' ? (summary.paymentBasis === 'ledger' ? 'TANGGAL BAYAR' : 'TANGGAL BAYAR TERAKHIR') : 'TANGGAL INVOICE';
-          drillHeaders[3].textContent = kpiType === 'pembayaran' ? 'JATUH TEMPO' : 'JATUH TEMPO';
-          drillHeaders[4].textContent = kpiType === 'pembayaran' ? 'NILAI INVOICE' : 'TOTAL NILAI';
+          drillHeaders[3].textContent = kpiType === 'pembayaran' ? '—' : 'JATUH TEMPO';
+          drillHeaders[4].textContent = kpiType === 'pembayaran' ? '—' : 'TOTAL NILAI';
           drillHeaders[5].textContent = kpiType === 'pembayaran' ? (summary.paymentBasis === 'ledger' ? 'NOMINAL TRANSAKSI' : 'TOTAL TERBAYAR INVOICE') : 'SUDAH DIBAYAR';
-          drillHeaders[6].textContent = kpiType === 'pembayaran' ? 'SISA OUTSTANDING' : 'SISA OUTSTANDING';
+          drillHeaders[6].textContent = kpiType === 'pembayaran' ? '—' : 'SISA OUTSTANDING';
         }
 
         // Apply drilldown search + category filter
@@ -2270,7 +2302,7 @@
         if (filtered.length === 0) {
           tbody.innerHTML = '<tr><td colspan="10" class="py-8 text-center text-text-muted">' + (kpiType === 'pembayaran' && !summary.paymentDataAvailable ? 'Data pembayaran belum tersedia pada sumber master.' : (kpiType === 'pembayaran' ? 'Tidak ada data pembayaran ' + (activePaymentGroup === 'all' ? '' : ({ own: 'order sendiri', handover: 'hasil limpahan', unknown: 'belum terpetakan' })[activePaymentGroup] + ' ') + 'pada periode ini.' : 'Tidak ada invoice berkontribusi untuk filter ini.')) + '</td></tr>';
         } else {
-          filtered.forEach(function (inv) {
+          filtered.forEach(function (inv, rowIndex) {
             var st = FADE_ENGINE.evaluateInvoiceState(inv, metricAsOf);
             var paid = Number(inv.paid_total_idr != null ? inv.paid_total_idr : (inv.paidTotal || 0));
             var invId = inv.invoice_id || inv.id || '-';
@@ -2283,21 +2315,26 @@
               '<td class="py-3 px-3.5 text-xs text-text-primary font-medium max-w-[180px] truncate" title="' + esc(invStore) + '">' + esc(invStore) + '</td>' +
               '<td class="py-3 px-3.5 text-xs text-text-secondary">' + formatShortIdDate(kpiType === 'pembayaran' ? inv.paymentDate : (inv.date || inv.invoice_date)) + (kpiType === 'pembayaran' && summary.paymentBasis === 'ledger' ? '<span class="block text-[10px] text-text-muted">' + esc(inv.paymentId || '') + '</span>' : '') + '</td>' +
               '<td class="py-3 px-3.5 text-xs text-text-secondary">' + (kpiType === 'pembayaran' ? '—' : formatShortIdDate(inv.dueDate || inv.due_date)) + '</td>' +
-              '<td class="py-3 px-3.5 text-right tabular-nums text-xs text-text-primary font-semibold">' + (kpiType === 'pembayaran' ? 'Rp ' + Number(st.revenue || 0).toLocaleString('id-ID') : 'Rp ' + st.revenue.toLocaleString('id-ID')) + '</td>' +
+              '<td class="py-3 px-3.5 text-right tabular-nums text-xs text-text-primary font-semibold">' + (kpiType === 'pembayaran' ? '—' : 'Rp ' + st.revenue.toLocaleString('id-ID')) + '</td>' +
               '<td class="py-3 px-3.5 text-right tabular-nums text-xs text-text-secondary">' + (kpiType === 'pembayaran' ? 'Rp ' + Number(inv.paymentAmount || 0).toLocaleString('id-ID') : 'Rp ' + st.dibayar.toLocaleString('id-ID')) + '</td>' +
               '<td class="py-3 px-3.5 text-right tabular-nums text-xs font-bold">' + (kpiType === 'pembayaran' ? '—' : 'Rp ' + st.sisa.toLocaleString('id-ID')) + '</td>' +
               '<td class="py-3 px-3.5 text-center">' + (kpiType === 'pembayaran' ? '<span class="text-text-secondary">' + (summary.paymentBasis === 'ledger' ? 'Transaksi' : 'Ringkasan invoice') + '</span>' : getStatusBadgeHtml(st, st.dibayar)) + '</td>' +
               '<td class="py-3 px-3.5 text-center text-[10px] text-text-secondary">' + (kpiType === 'pembayaran'
-                ? esc(inv.collectorName || '-') + '<span class="block text-text-muted">Order: ' + esc(inv.orderOwnerName || 'Belum terpetakan') + '</span>'
+                ? esc(inv.collectorName || '-') + '<span class="block text-text-muted">' + (inv.paymentOriginType === 'own' ? 'Order sendiri' : (inv.paymentOriginType === 'handover' ? 'Hasil limpahan' : 'Belum terpetakan')) + '</span>'
                 : kpiType === 'outstanding' || kpiType === 'invoices'
                 ? (FADE_ENGINE.getCurrentSalesName(inv) === FADE_ENGINE.getOrderSalesName(inv) ? 'Order sendiri' : 'Limpahan dari ' + esc(FADE_ENGINE.getOrderSalesName(inv)))
                 : esc(FADE_ENGINE.getOrderSalesName(inv))) + '</td>' +
-              '<td class="py-3 px-3.5 text-center"><button type="button" data-inv="' + esc(invId) + '" class="drill-detail-btn px-2.5 py-1.5 rounded-lg bg-surface-2 hover:bg-surface-hover border border-border-default text-text-primary text-[11px] font-semibold transition-colors cursor-pointer">Detail →</button></td>';
+              '<td class="py-3 px-3.5 text-center"><button type="button" data-inv="' + esc(invId) + '" data-payment-index="' + (kpiType === 'pembayaran' ? rowIndex : '') + '" class="drill-detail-btn px-2.5 py-1.5 rounded-lg bg-surface-2 hover:bg-surface-hover border border-border-default text-text-primary text-[11px] font-semibold transition-colors cursor-pointer">Detail →</button></td>';
             tbody.appendChild(tr);
           });
           tbody.querySelectorAll('.drill-detail-btn').forEach(function (btn) {
             btn.addEventListener('click', function () {
-              openDashboardInvoicePreview(btn.getAttribute('data-inv'), '#kpi-' + activeDrillKpi + (activeDrillKpi === 'pembayaran' && activePaymentGroup !== 'all' ? '-' + activePaymentGroup : ''));
+              var returnHash = '#kpi-' + activeDrillKpi + (activeDrillKpi === 'pembayaran' && activePaymentGroup !== 'all' ? '-' + activePaymentGroup : '');
+              if (activeDrillKpi === 'pembayaran') {
+                openDashboardInvoicePreview(btn.getAttribute('data-inv'), returnHash, filtered[Number(btn.getAttribute('data-payment-index'))]);
+                return;
+              }
+              openDashboardInvoicePreview(btn.getAttribute('data-inv'), returnHash);
             });
           });
         }
@@ -2772,6 +2809,8 @@
           role: 'sales', userSales: session.salesName, selectedSales: session.salesName,
           salesMonthlyMetrics: FADE_STORE.getSalesMonthlyMetrics(),
           paymentLedger: FADE_STORE.getPaymentLedger(),
+          scopedCollectionPayments: FADE_STORE.getScopedCollectionPayments(),
+          scopedCollectionPaymentBasis: FADE_STORE.getScopedCollectionPaymentBasis(),
           mode: currentMode, periode: currentPeriod, snapshot: '2026-11-22', startDate: customStartDate, endDate: customEndDate
         });
         var stamp = new Date().toISOString().slice(0, 10);
