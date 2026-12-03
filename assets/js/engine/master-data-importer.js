@@ -346,9 +346,7 @@
     var rows = readSheetObjects(rawRows, ['reward_id']);
     function value(item, key) { return item[key] == null ? '' : item[key]; }
     function number(value) {
-      var parsed = Number(value);
-      if (Number.isFinite(parsed)) return parsed;
-      return Number(String(value || '').replace(/[^0-9.-]/g, '')) || 0;
+      return root.FADE_VALIDATOR.parseNumber(value);
     }
     function month(value) {
       var raw = String(value || '').trim();

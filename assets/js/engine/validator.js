@@ -156,6 +156,10 @@
         errors.push({ field: 'qty', type: 'NEGATIVE_QTY', message: 'Negative quantity: ' + parsedQty });
       }
     }
+    var rawQtyFree = record.qty_free;
+    if (rawQtyFree != null && String(rawQtyFree).trim() !== '' && parseNumber(rawQtyFree) === null) {
+      errors.push({ field: 'qty_free', type: 'WRONG_TYPE_QTY_FREE', message: 'Qty gratis bukan angka yang valid.' });
+    }
 
     // 6. Unit Price & Invoice Total IDR (Revenue)
     var rawTotal = record.invoice_total_idr;
@@ -167,8 +171,15 @@
       if (!existingRecord) errors.push({ field: 'invoice_total_idr', type: 'MISSING_TOTAL', message: 'Missing required Invoice_Total_IDR' });
     } else if (parsedTotal === null) {
       errors.push({ field: 'invoice_total_idr', type: 'WRONG_TYPE_TOTAL', message: 'Invalid total amount format' });
-    } else if (parsedTotal < 0 || (parsedPrice !== null && parsedPrice < 0)) {
-      errors.push({ field: 'invoice_total_idr', type: 'NEGATIVE_AMOUNT', message: 'Negative unit price and total: ' + parsedTotal });
+    }
+    if (rawPrice != null && String(rawPrice).trim() !== '' && parsedPrice === null) {
+      errors.push({ field: 'unit_price_idr', type: 'WRONG_TYPE_UNIT_PRICE', message: 'Harga satuan bukan angka yang valid.' });
+    }
+    if (parsedTotal !== null && parsedTotal < 0) {
+      errors.push({ field: 'invoice_total_idr', type: 'NEGATIVE_AMOUNT', message: 'Nilai invoice tidak boleh negatif.' });
+    }
+    if (parsedPrice !== null && parsedPrice < 0) {
+      errors.push({ field: 'unit_price_idr', type: 'NEGATIVE_UNIT_PRICE', message: 'Harga satuan tidak boleh negatif.' });
     }
 
     // 7. Payment & Outstanding validation
@@ -183,7 +194,16 @@
     } else if (parsedTotal !== null && parsedPaid > parsedTotal) {
       errors.push({ field: 'paid_total_idr', type: 'PAYMENT_EXCEEDS_TOTAL', message: 'Paid ' + parsedPaid + ' against ' + parsedTotal + ' total' });
     }
-    var parsedOutstanding = record.outstanding_idr != null ? parseNumber(record.outstanding_idr) : null;
+    var rawSettlement = record.other_settlement_idr;
+    if (rawSettlement != null && String(rawSettlement).trim() !== '' && parseNumber(rawSettlement) === null) {
+      errors.push({ field: 'other_settlement_idr', type: 'WRONG_TYPE_SETTLEMENT', message: 'Penyelesaian lain bukan angka yang valid.' });
+    }
+    var rawOutstanding = record.outstanding_idr;
+    var hasOutstandingValue = rawOutstanding != null && String(rawOutstanding).trim() !== '';
+    var parsedOutstanding = hasOutstandingValue ? parseNumber(rawOutstanding) : null;
+    if (hasOutstandingValue && parsedOutstanding === null) {
+      errors.push({ field: 'outstanding_idr', type: 'WRONG_TYPE_OUTSTANDING', message: 'Outstanding bukan angka yang valid.' });
+    }
     if (parsedOutstanding !== null && parsedOutstanding < 0) {
       errors.push({ field: 'outstanding_idr', type: 'NEGATIVE_OUTSTANDING', message: 'Outstanding cannot be negative: ' + parsedOutstanding });
     }

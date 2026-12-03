@@ -651,16 +651,34 @@
           throw new Error('Versi backend belum mendukung snapshot pemulihan. Data belum diubah; terapkan migrasi recovery Supabase terlebih dahulu.');
         }
         await root.FADE_AUTH.persistMasterDataset(newInvoices, newRewards, newTargets, newPaymentLedger, newConsignment, salesRoster, entry.id);
-        hydrateFromBackend(await root.FADE_AUTH.loadDataset());
+        datasetPersisted = true;
+        var reloadError = null;
+        try {
+          hydrateFromBackend(await root.FADE_AUTH.loadDataset());
+        } catch (error) {
+          reloadError = error;
+          entry.notes = [entry.notes, 'DATA_SAVED_VIEW_RELOAD_FAILED'].filter(Boolean).join(' · ');
+          console.warn('Master data saved, but the in-page dataset could not reload.', error);
+        }
         finalizeUpload(entry, newInvoices, entry.previousCount);
         try {
           await root.FADE_AUTH.persistUploadHistory(entry);
-          return { success: true, uploadId: entry.id, historyPersisted: true, snapshotLocation: 'server' };
+          return { success: true, uploadId: entry.id, historyPersisted: true, snapshotLocation: 'server', dataReloaded: !reloadError, reloadError: reloadError && reloadError.message };
         } catch (historyError) {
           console.warn('Invoice data saved, but upload history could not sync', historyError);
-          return { success: true, uploadId: entry.id, historyPersisted: false, historyError: historyError.message, snapshotLocation: 'server' };
+          return { success: true, uploadId: entry.id, historyPersisted: false, historyError: historyError.message, snapshotLocation: 'server', dataReloaded: !reloadError, reloadError: reloadError && reloadError.message };
         }
       } catch (error) {
+        if (datasetPersisted) {
+          entry.notes = [entry.notes, 'DATA_SAVED_VIEW_RELOAD_FAILED'].filter(Boolean).join(' · ');
+          finalizeUpload(entry, newInvoices, entry.previousCount);
+          try {
+            await root.FADE_AUTH.persistUploadHistory(entry);
+            return { success: true, uploadId: entry.id, historyPersisted: true, snapshotLocation: 'server', dataReloaded: false, reloadError: error.message };
+          } catch (historyError) {
+            return { success: true, uploadId: entry.id, historyPersisted: false, historyError: historyError.message, snapshotLocation: 'server', dataReloaded: false, reloadError: error.message };
+          }
+        }
         try { hydrateFromBackend(await root.FADE_AUTH.loadDataset()); }
         catch (reloadError) {
           clearSession();

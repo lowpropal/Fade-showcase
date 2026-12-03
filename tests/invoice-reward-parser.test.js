@@ -36,6 +36,40 @@ assert.equal(blankAmountsOnExistingInvoice.records[0]._isValid, true,
 assert.ok(blankAmountsOnExistingInvoice.records[0]._missingFields.includes('invoice_total_idr'));
 assert.ok(blankAmountsOnExistingInvoice.records[0]._missingFields.includes('paid_total_idr'));
 
+const blankAmountsWithPaddedExistingId = processParsedRows([
+  ['Invoice_ID', 'Tanggal_Invoice', 'Nama_Toko', 'Sales_KPI_Order', 'Sales_Saat_Ini', 'QTY_PCS', 'Nilai_Invoice', 'Terbayar_IDR'],
+  ['INV-EXISTING', '2026-11-03', 'Toko Satu', 'Aru', 'Aru', 2, '', '']
+], {
+  cutoff: '2026-12-31',
+  allowPartial: true,
+  existingInvoiceIds: [' INV-EXISTING ']
+});
+assert.equal(blankAmountsWithPaddedExistingId.records[0]._isValid, true,
+  'existing invoice identity must normalize surrounding whitespace before blank-value validation');
+
+const invalidOptionalInvoiceNumbers = [
+  ['Harga_Satuan_IDR', 'unit_price_idr'],
+  ['Penyelesaian_Lain_IDR', 'other_settlement_idr'],
+  ['Outstanding_IDR', 'outstanding_idr'],
+  ['Qty_Gratis_PCS', 'qty_free']
+];
+invalidOptionalInvoiceNumbers.forEach(([header, field]) => {
+  const headers = ['Invoice_ID', 'Tanggal_Invoice', 'Nama_Toko', 'Sales_KPI_Order', 'Sales_Saat_Ini', 'QTY_PCS', 'Nilai_Invoice', 'Terbayar_IDR', 'Harga_Satuan_IDR', 'Penyelesaian_Lain_IDR', 'Outstanding_IDR', 'Qty_Gratis_PCS'];
+  const values = ['INV-INVALID-NUMBER', '2026-11-03', 'Toko Satu', 'Aru', 'Aru', 2, 1000, 0, 500, 0, 1000, 0];
+  values[headers.indexOf(header)] = 'bukan angka';
+  const result = processParsedRows([headers, values], { cutoff: '2026-12-31', allowPartial: true });
+  assert.equal(result.records[0]._isValid, false, `${field} with non-empty invalid text must be rejected`);
+  assert.ok(result.records[0]._errors.some((error) => error.field === field), `${field} invalidity must identify the source field`);
+});
+
+const negativePriceWithBlankExistingTotal = processParsedRows([
+  ['Invoice_ID', 'Tanggal_Invoice', 'Nama_Toko', 'Sales_KPI_Order', 'Sales_Saat_Ini', 'QTY_PCS', 'Nilai_Invoice', 'Harga_Satuan_IDR'],
+  ['INV-EXISTING', '2026-11-03', 'Toko Satu', 'Aru', 'Aru', 2, '', -500]
+], { cutoff: '2026-12-31', allowPartial: true, existingInvoiceIds: ['INV-EXISTING'] });
+assert.equal(negativePriceWithBlankExistingTotal.records[0]._isValid, false,
+  'a negative unit price must not pass simply because an existing invoice total is blank');
+assert.ok(negativePriceWithBlankExistingTotal.records[0]._errors.some((error) => error.field === 'unit_price_idr'));
+
 const explicitZeroPayment = processParsedRows([
   ['Invoice_ID', 'Tanggal_Invoice', 'Nama_Toko', 'Sales_KPI_Order', 'Sales_Saat_Ini', 'QTY_PCS', 'Nilai_Invoice', 'Terbayar_IDR'],
   ['INV-ZERO-PAID', '2026-11-03', 'Toko Satu', 'Aru', 'Aru', 2, 1000, 0]
@@ -76,6 +110,11 @@ const invalidRewards = context.FADE_MASTER_IMPORTER.parseRewardRows([
 ]);
 assert.deepEqual(Array.from(invalidRewards[0]._invalidFields), ['nilai_invoice_sumber_idr']);
 assert.match(invalidRewards.warnings.find((warning) => warning.includes('bukan angka')), /nilai_invoice_sumber_idr bukan angka/);
+assert.equal(invalidRewards[0].sourceInvoiceValue, null,
+  'invalid numeric reward values must remain distinguishable from an explicit zero');
+const blankNewReward = context.FADE_MASTER_IMPORTER.preserveRewardValues(incompleteRewards, []);
+assert.equal(blankNewReward[0].sourceInvoiceValue, null,
+  'blank numeric fields on a new reward must remain blank instead of being stored as zero');
 
 const incompleteDetailRows = [
   ['Invoice_ID', 'Tanggal_Invoice', 'Client_ID', 'Nama_Toko', 'Sales_Saat_Ini', 'Jenis_Transaksi', 'SKU', 'Nama_Produk', 'Kategori', 'Status_Baris', 'Qty', 'Harga_Satuan_IDR', 'Net_IDR', 'Potongan_Baris_IDR', 'Catatan', 'Alokasi_Diskon_Faktur_IDR', 'Net_Setelah_Diskon_Faktur_IDR', 'Sales_KPI_Order', 'KPI_ID QTY'],

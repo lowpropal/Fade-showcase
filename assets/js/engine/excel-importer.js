@@ -296,7 +296,7 @@
       storeDirectory: options.storeDirectory || null,
       salesDirectory: options.salesDirectory || null,
       existingIds: options.existingIds || [],
-      existingRecordIds: new Set(options.existingInvoiceIds || [])
+      existingRecordIds: new Set((options.existingInvoiceIds || []).map(function (id) { return String(id == null ? '' : id).trim(); }).filter(Boolean))
     });
 
     var normalizedRecords = [];

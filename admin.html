@@ -3108,18 +3108,24 @@
           }
           var uploadDate = new Date();
           var uploadCutoff = uploadDate.getFullYear() + '-' + String(uploadDate.getMonth() + 1).padStart(2, '0') + '-' + String(uploadDate.getDate()).padStart(2, '0');
-          var existingInvoiceIds = FADE_STORE.getInvoices().map(function (invoice) { return String(invoice.id || invoice.invoice_id || ''); });
+          var existingInvoicesById = new Map(FADE_STORE.getInvoices().map(function (invoice) {
+            var id = String(invoice.id || '').trim() || String(invoice.invoice_id || '').trim();
+            return [id, invoice];
+          }).filter(function (entry) { return !!entry[0]; }));
+          var existingInvoiceIds = Array.from(existingInvoicesById.keys());
           var result = FADE_IMPORTER.processParsedRows(rawRows, { cutoff: uploadCutoff, allowPartial: true, existingInvoiceIds: existingInvoiceIds });
+          var invoiceValidCount = Number(result.validCount) || 0;
+          var invoiceInvalidCount = Number(result.invalidCount) || 0;
           if (hasInvoiceSheet && !(result.records || []).length) {
             importWarnings.push({ row: '', kind: 'Invoice_Collection', detail: 'Sheet tidak memiliki baris invoice yang dapat dibaca; data invoice sebelumnya dipertahankan.' });
           }
           (result.schemaWarnings || []).forEach(function (warning) { importWarnings.push({ row: '', kind: 'Invoice_Collection', detail: warning }); });
           if (result.error && hasInvoiceSheet) importWarnings.push({ row: '', kind: 'Invoice_Collection', detail: result.error + ' Data invoice sebelumnya dipertahankan.' });
           (result.duplicateInvoiceIds || []).forEach(function (duplicate) {
-            importWarnings.push({ row: duplicate.keptRow, kind: 'Invoice_ID ganda', detail: duplicate.invoiceId + ' muncul di baris ' + duplicate.replacedRow + ' dan ' + duplicate.keptRow + '; baris terakhir dipakai.' });
+            importWarnings.push({ row: duplicate.keptRow, kind: 'Invoice_Collection · Invoice_ID ganda', detail: duplicate.invoiceId + ' muncul di baris ' + duplicate.replacedRow + ' dan ' + duplicate.keptRow + '; baris terakhir dipakai.' });
           });
           (result.records || []).filter(function (record) { return !record._isValid; }).forEach(function (record) {
-            importWarnings.push({ row: record._excelRow, kind: 'Invoice dilewati', detail: (record._errors || []).map(function (issue) { return issue.message; }).join('; ') });
+            importWarnings.push({ row: record._excelRow, kind: 'Invoice_Collection · invoice dilewati', detail: (record._errors || []).map(function (issue) { return (issue.field ? issue.field + ': ' : '') + issue.message; }).join('; ') });
           });
           var incompleteInvoices = (result.records || []).filter(function (record) {
             return record._isValid && (record._missingFields || []).some(function (field) {
@@ -3167,11 +3173,16 @@
             if (Array.isArray(paymentLedgerRows)) {
               try { newPaymentLedger = FADE_MASTER_IMPORTER.parsePaymentLedger(paymentLedgerRows, allocationRows, rawRows, invoiceDetails, salesRoster); }
               catch (paymentError) { importWarnings.push({ row: '', kind: 'Payment_Ledger', detail: paymentError.message + ' Data pembayaran sebelumnya dipertahankan.' }); }
+              if (newPaymentLedger && !newPaymentLedger.length) {
+                importWarnings.push({ row: '', kind: 'Payment_Ledger', detail: 'Tidak ada transaksi pembayaran valid; data pembayaran sebelumnya dipertahankan.' });
+                newPaymentLedger = null;
+              }
             } else if (FADE_STORE.getPaymentLedger().length) {
               importWarnings.push({ row: '', kind: 'Payment_Ledger', detail: 'Sheet tidak ditemukan; transaksi pembayaran sebelumnya dipertahankan.' });
             }
             var rewardRows = workbookRows.Client_Reward_Tracking;
             var newRewards = null;
+            var invalidRewardRowCount = 0;
             var rewardReferenceIssues = [];
             var rewardReferenceRepairs = [];
             if (Array.isArray(rewardRows) && rewardRows.length > 1) {
@@ -3192,6 +3203,7 @@
               newRewards = newRewards.filter(function (reward) {
                 var rowNumber = reward._sourceRowNumber;
                 if (!reward.rewardId || !reward.storeName || !reward.clientId || !/^\d{4}-\d{2}$/.test(reward.sourceInvoiceMonth)) {
+                  invalidRewardRowCount++;
                   importWarnings.push({ row: rowNumber, kind: 'Reward dilewati', detail: 'Reward_ID, nama toko, Client_ID, atau bulan invoice sumber kosong/tidak valid.' });
                   return false;
                 }
@@ -3208,8 +3220,9 @@
             if (newRewards) {
               var validInvoiceRecords = result.records.filter(function (record) { return record._isValid; });
               var invoiceRecordsById = new Map(FADE_STORE.getInvoices().map(function (invoice) {
-                return [String(invoice.id || invoice.invoice_id || ''), {
-                  invoice_id: String(invoice.id || invoice.invoice_id || ''),
+                var invoiceId = String(invoice.id || '').trim() || String(invoice.invoice_id || '').trim();
+                return [invoiceId, {
+                  invoice_id: invoiceId,
                   store_id: invoice.storeId || invoice.store_id || invoice.clientId || invoice.client_id || '',
                   store_name: invoice.storeName || invoice.store_name || '',
                   invoice_date: invoice.date || invoice.invoice_date || '',
@@ -3247,10 +3260,11 @@
                 if (!newRewards.length && unresolvedRewardReferences.length) newRewards = null;
               }
             }
+            var rewardReferenceInvalidCount = new Set(rewardReferenceIssues.map(function (issue) { return issue.row; })).size;
             var newInvoices = result.records.map(function (r) {
               if (!r._isValid) return null;
               var sourceInvoiceRow = sourceInvoiceRowsById.get(String(r.invoice_id));
-              var existingInvoice = FADE_STORE.getInvoices().find(function (invoice) { return String(invoice.id || invoice.invoice_id || '') === String(r.invoice_id); });
+              var existingInvoice = existingInvoicesById.get(String(r.invoice_id || '').trim());
               var missingFields = new Set(r._missingFields || []);
               function keepPrevious(field, value) {
                 return missingFields.has(field) && existingInvoice ? value : undefined;
@@ -3281,8 +3295,8 @@
                 rincianProduk: productText,
                 qty: keepPrevious('qty', existingInvoice && existingInvoice.qty) ?? r.qty,
                 qtyGratis: keepPrevious('qty_free', existingInvoice && existingInvoice.qtyGratis) ?? r.qty_free,
-                jenisPartner: r.partner_type,
-                statusAkun: r.account_status,
+                jenisPartner: keepPrevious('partner_type', existingInvoice && existingInvoice.jenisPartner) ?? r.partner_type,
+                statusAkun: keepPrevious('account_status', existingInvoice && existingInvoice.statusAkun) ?? r.account_status,
                 unitPrice: keepPrevious('unit_price_idr', existingInvoice && existingInvoice.unitPrice) ?? r.unit_price_idr,
                 invoiceTotal: keepPrevious('invoice_total_idr', existingInvoice && existingInvoice.invoiceTotal) ?? r.invoice_total_idr,
                 dueDate: keepPrevious('due_date', existingInvoice && existingInvoice.dueDate) ?? r.due_date,
@@ -3296,7 +3310,12 @@
               };
             }).filter(Boolean);
 
-            if (!newInvoices.length && !newTargets && !newRewards && !newConsignment && !newPaymentLedger) throw new Error('Tidak ada baris master valid yang dapat diperbarui. Data sebelumnya tetap dipertahankan.');
+            var hasImportRecords = newInvoices.length > 0 ||
+              (newTargets && newTargets.length > 0) ||
+              (newRewards && newRewards.length > 0) ||
+              (newConsignment && newConsignment.length > 0) ||
+              (newPaymentLedger && newPaymentLedger.length > 0);
+            if (!hasImportRecords) throw new Error('Tidak ada baris master valid yang dapat diperbarui. Data sebelumnya tetap dipertahankan.');
 
               var unassignedConsignmentSales = Array.from(new Set(unassignedConsignmentRows.map(function (row) { return row.sourceSalesName || 'No Sales'; })));
             var uploadId = 'upl_' + Date.now();
@@ -3305,22 +3324,25 @@
               timestamp: new Date().toISOString(),
               filename: file.name,
               rowsIngested: newInvoices.length,
-              validCount: result.validCount,
-              invalidCount: importWarnings.length + new Set(rewardReferenceIssues.map(function (issue) { return issue.row; })).size,
+              validCount: invoiceValidCount,
+              invalidCount: invoiceInvalidCount,
               uploadedBy: session.name + ' (Admin)',
               status: 'Success',
               hasSnapshot: true,
-              notes: (Number.isInteger(result.headerRowIndex) ? 'Header Baris ' + (result.headerRowIndex + 1) : 'Header invoice tidak terbaca') + (newRewards ? ' · ' + newRewards.length + ' data reward' : '') + (newTargets ? ' · ' + newTargets.length + ' target sales' : '') + (newConsignment ? ' · ' + newConsignment.length + ' saldo consignment' : '') + (unassignedConsignmentRows.length ? ' · PIC_CONSIGNMENT_BELUM_DITENTUKAN: ' + unassignedConsignmentRows.length + ' baris (' + unassignedConsignmentSales.join(', ') + ')' : '') + (rewardReferenceRepairs.length ? ' · REWARD_DIPERBAIKI: ' + rewardReferenceRepairs.map(function (issue) { return 'baris ' + issue.row + ' (' + issue.rewardId + ') ' + issue.invoiceId + ' → ' + issue.suggestedInvoiceId; }).join('; ') : '') + (rewardReferenceIssues.length ? ' · REWARD_DILEWATI: ' + rewardReferenceIssues.map(function (issue) { return 'baris ' + issue.row + ' (' + issue.rewardId + ') invoice ' + issue.invoiceId; }).join('; ') : '')
+              notes: (Number.isInteger(result.headerRowIndex) ? 'Header Baris ' + (result.headerRowIndex + 1) : 'Header invoice tidak terbaca') + (newRewards ? ' · ' + newRewards.length + ' data reward' : '') + (newTargets ? ' · ' + newTargets.length + ' target sales' : '') + (newConsignment ? ' · ' + newConsignment.length + ' saldo consignment' : '') + (importWarnings.length ? ' · IMPORT_WARNINGS: ' + importWarnings.length : '') + (unassignedConsignmentRows.length ? ' · PIC_CONSIGNMENT_BELUM_DITENTUKAN: ' + unassignedConsignmentRows.length + ' baris (' + unassignedConsignmentSales.join(', ') + ')' : '') + (rewardReferenceRepairs.length ? ' · REWARD_DIPERBAIKI: ' + rewardReferenceRepairs.map(function (issue) { return 'baris ' + issue.row + ' (' + issue.rewardId + ') ' + issue.invoiceId + ' → ' + issue.suggestedInvoiceId; }).join('; ') : '') + (rewardReferenceIssues.length ? ' · REWARD_DILEWATI: ' + rewardReferenceIssues.map(function (issue) { return 'baris ' + issue.row + ' (' + issue.rewardId + ') invoice ' + issue.invoiceId; }).join('; ') : '')
             }, newRewards, newTargets, newPaymentLedger, newConsignment, salesRoster);
             if (!uploadResult.success) throw new Error(uploadResult.reason || 'Penyimpanan dataset gagal.');
+            if (uploadResult.dataReloaded === false) {
+              importWarnings.push({ row: '', kind: 'Supabase', detail: 'Data berhasil tersimpan. Tampilan belum memuat ulang data server; muat ulang halaman sebelum memeriksa hasil dan jangan unggah ulang file.' });
+            }
 
             var hasRewardReferenceNotes = rewardReferenceRepairs.length > 0 || rewardReferenceIssues.length > 0 || unassignedConsignmentRows.length > 0;
-            var hasImportNotes = hasRewardReferenceNotes || importWarnings.length > 0;
+            var hasImportNotes = hasRewardReferenceNotes || importWarnings.length > 0 || uploadResult.dataReloaded === false;
             banner.className = hasImportNotes ? 'rounded-xl p-4 flex flex-col gap-3 bg-status-warning/10 border border-status-warning/30' : 'rounded-xl p-4 flex flex-col gap-3 bg-status-success/10 border border-status-success/30';
             bannerTitle.textContent = hasImportNotes ? 'Impor berhasil dengan catatan' : 'Impor berhasil';
             bannerBadge.className = hasImportNotes ? 'text-[10px] px-2 py-0.5 rounded-full font-semibold uppercase bg-status-warning/15 text-status-warning border border-status-warning/30' : 'text-[10px] px-2 py-0.5 rounded-full font-semibold uppercase bg-status-success text-white';
             bannerBadge.textContent = hasImportNotes ? 'PERLU DICEK' : 'PASSED';
-            bannerDesc.textContent = result.validCount + ' invoice berhasil diproses.' + (newRewards ? ' ' + newRewards.length + ' reward diperbarui.' : '') + (newTargets ? ' ' + newTargets.length + ' target Sales diperbarui.' : '') + (newConsignment ? ' ' + newConsignment.length + ' saldo Consignment diperbarui.' : '') + (result.invalidCount ? ' ' + result.invalidCount + ' invoice dilewati.' : '') + (importWarnings.length ? ' ' + importWarnings.length + ' catatan pada sheet lain atau ID duplikat.' : '') + (unassignedConsignmentRows.length ? ' ' + unassignedConsignmentRows.length + ' baris Consignment disimpan tanpa atribusi PIC dan perlu ditinjau Admin.' : '') + (rewardReferenceRepairs.length ? ' ' + rewardReferenceRepairs.length + ' referensi reward diperbaiki dengan persetujuan Admin.' : '') + (rewardReferenceIssues.length ? ' ' + new Set(rewardReferenceIssues.map(function (issue) { return issue.row; })).size + ' reward dilewati karena tidak ada pasangan invoice yang unik. Periksa baris tersebut di master.' : '') + (uploadResult.historyPersisted === false ? ' Riwayat belum tersinkron ke server.' : '');
+            bannerDesc.textContent = invoiceValidCount + ' invoice berhasil diproses.' + (newRewards ? ' ' + newRewards.length + ' reward diperbarui.' : '') + (newTargets ? ' ' + newTargets.length + ' target Sales diperbarui.' : '') + (newConsignment ? ' ' + newConsignment.length + ' saldo Consignment diperbarui.' : '') + (invoiceInvalidCount ? ' ' + invoiceInvalidCount + ' invoice dilewati.' : '') + (invalidRewardRowCount ? ' ' + invalidRewardRowCount + ' reward dilewati karena field wajib kosong atau tidak valid.' : '') + (importWarnings.length ? ' Ada ' + importWarnings.length + ' catatan; lihat sheet, baris, field, dan alasan di bawah.' : '') + (unassignedConsignmentRows.length ? ' ' + unassignedConsignmentRows.length + ' baris Consignment disimpan tanpa atribusi PIC dan perlu ditinjau Admin.' : '') + (rewardReferenceRepairs.length ? ' ' + rewardReferenceRepairs.length + ' referensi reward diperbaiki dengan persetujuan Admin.' : '') + (rewardReferenceInvalidCount ? ' ' + rewardReferenceInvalidCount + ' reward dilewati karena tidak ada pasangan invoice yang unik. Periksa baris tersebut di master.' : '') + (uploadResult.historyPersisted === false ? ' Riwayat belum tersinkron ke server.' : '');
             defectsContainer.classList.toggle('hidden', !hasImportNotes);
             defectsBody.innerHTML = '';
             importWarnings.forEach(function (warning) {
@@ -3367,7 +3389,7 @@
             renderUploadHistory();
             renderAll();
             if (newConsignment) renderConsignment();
-            showToast(uploadResult.historyPersisted === false ? 'Data tersimpan, tetapi riwayat unggahan belum tersinkron.' : (hasRewardReferenceNotes ? 'Impor berhasil dengan catatan yang perlu ditinjau.' : 'Impor ' + result.validCount + ' baris berhasil'), uploadResult.historyPersisted === false ? 'error' : undefined);
+            showToast(uploadResult.dataReloaded === false ? 'Data tersimpan. Muat ulang halaman; jangan unggah ulang.' : (uploadResult.historyPersisted === false ? 'Data tersimpan, tetapi riwayat unggahan belum tersinkron.' : (hasImportNotes ? 'Impor berhasil dengan catatan yang perlu ditinjau.' : 'Impor ' + invoiceValidCount + ' baris berhasil')), uploadResult.dataReloaded === false || uploadResult.historyPersisted === false ? 'error' : undefined);
           } else {
             var invalidRecords = Array.isArray(result.records) ? result.records.filter(function (record) { return !record._isValid; }) : [];
             var hasRowValidationErrors = invalidRecords.length > 0;
@@ -3444,8 +3466,8 @@
 
         list.slice(0, 10).forEach(function (h) {
           var dateStr = new Date(h.timestamp).toLocaleString('id-ID');
-          var hasImportWarnings = h.status === 'Success' && /REWARD_DILEWATI:|REWARD_DIPERBAIKI:|PIC_CONSIGNMENT_BELUM_DITENTUKAN:/.test(String(h.notes || ''));
-          var warningSummary = String(h.notes || '').split(' · ').filter(function (note) { return /REWARD_DILEWATI:|REWARD_DIPERBAIKI:|PIC_CONSIGNMENT_BELUM_DITENTUKAN:/.test(note); }).join(' · ');
+          var hasImportWarnings = h.status === 'Success' && /IMPORT_WARNINGS:|REWARD_DILEWATI:|REWARD_DIPERBAIKI:|PIC_CONSIGNMENT_BELUM_DITENTUKAN:|DATA_SAVED_VIEW_RELOAD_FAILED/.test(String(h.notes || ''));
+          var warningSummary = String(h.notes || '').split(' · ').filter(function (note) { return /IMPORT_WARNINGS:|REWARD_DILEWATI:|REWARD_DIPERBAIKI:|PIC_CONSIGNMENT_BELUM_DITENTUKAN:|DATA_SAVED_VIEW_RELOAD_FAILED/.test(note); }).join(' · ');
           var displayStatus = hasImportWarnings ? 'Berhasil dengan catatan' : h.status;
           var statusClass = hasImportWarnings ? 'text-status-warning font-semibold' : (h.status === 'Success' ? 'text-status-success font-semibold' : (h.status === 'RolledBack' ? 'text-text-secondary font-semibold' : 'text-status-danger font-semibold'));
           var valid = h.validCount != null ? h.validCount : (h.status === 'Success' ? h.rowsIngested : 0);
