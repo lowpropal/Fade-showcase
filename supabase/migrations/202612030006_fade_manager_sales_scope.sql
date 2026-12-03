@@ -1,5 +1,11 @@
 begin;
 
+-- Keep Rudin visible in the confirmed Aru roster even when the workbook has
+-- no current target or invoice row for this member. Preserve any existing row.
+insert into public.fade_sales (id, name, username, is_active, target_monthly, data)
+values ('SLS-RUD', 'Rudin', 'sales_rudin', true, 0, '{}'::jsonb)
+on conflict (id) do nothing;
+
 -- Normalize only the confirmed alias. Keep names as display values elsewhere.
 create or replace function public.fade_canonical_sales_name(candidate text)
 returns text
@@ -163,8 +169,8 @@ begin
       i.store_name,
       to_char(i.invoice_date, 'YYYY-MM-DD') as invoice_date,
       case
-        when nullif(btrim(coalesce(i.data ->> 'salesKpiOrder', i.data ->> 'sales_kpi_order', i.data ->> 'salesKpi', i.data ->> 'sales_kpi', '')), '') is null then 'unknown'
-        when public.fade_canonical_sales_name(coalesce(i.data ->> 'salesKpiOrder', i.data ->> 'sales_kpi_order', i.data ->> 'salesKpi', i.data ->> 'sales_kpi', '')) = public.fade_canonical_sales_name(s.name) then 'own'
+        when public.fade_canonical_sales_name(coalesce(nullif(btrim(i.data ->> 'salesKpiOrder'), ''), nullif(btrim(i.data ->> 'sales_kpi_order'), ''), nullif(btrim(i.data ->> 'salesKpi'), ''), nullif(btrim(i.data ->> 'sales_kpi'), ''), '')) = '' then 'unknown'
+        when public.fade_canonical_sales_name(coalesce(nullif(btrim(i.data ->> 'salesKpiOrder'), ''), nullif(btrim(i.data ->> 'sales_kpi_order'), ''), nullif(btrim(i.data ->> 'salesKpi'), ''), nullif(btrim(i.data ->> 'sales_kpi'), ''), '')) = public.fade_canonical_sales_name(s.name) then 'own'
         else 'handover'
       end as origin_type,
       'ledger'::text as source_type
@@ -180,24 +186,24 @@ begin
     select
       null::text as id,
       i.id::text as invoice_id,
-      coalesce(i.data ->> 'lastPaymentDate', i.data ->> 'last_payment_date', i.data ->> 'tglBayarTerakhir', i.data ->> 'tanggal_bayar_terakhir') as payment_date,
+      coalesce(nullif(btrim(i.data ->> 'lastPaymentDate'), ''), nullif(btrim(i.data ->> 'last_payment_date'), ''), nullif(btrim(i.data ->> 'tglBayarTerakhir'), ''), nullif(btrim(i.data ->> 'tanggal_bayar_terakhir'), '')) as payment_date,
       i.paid_total::numeric as amount,
       s.name as sales_name,
       i.store_name,
       to_char(i.invoice_date, 'YYYY-MM-DD') as invoice_date,
       case
-        when nullif(btrim(coalesce(i.data ->> 'salesKpiOrder', i.data ->> 'sales_kpi_order', i.data ->> 'salesKpi', i.data ->> 'sales_kpi', '')), '') is null then 'unknown'
-        when public.fade_canonical_sales_name(coalesce(i.data ->> 'salesKpiOrder', i.data ->> 'sales_kpi_order', i.data ->> 'salesKpi', i.data ->> 'sales_kpi', '')) = public.fade_canonical_sales_name(s.name) then 'own'
+        when public.fade_canonical_sales_name(coalesce(nullif(btrim(i.data ->> 'salesKpiOrder'), ''), nullif(btrim(i.data ->> 'sales_kpi_order'), ''), nullif(btrim(i.data ->> 'salesKpi'), ''), nullif(btrim(i.data ->> 'sales_kpi'), ''), '')) = '' then 'unknown'
+        when public.fade_canonical_sales_name(coalesce(nullif(btrim(i.data ->> 'salesKpiOrder'), ''), nullif(btrim(i.data ->> 'sales_kpi_order'), ''), nullif(btrim(i.data ->> 'salesKpi'), ''), nullif(btrim(i.data ->> 'sales_kpi'), ''), '')) = public.fade_canonical_sales_name(s.name) then 'own'
         else 'handover'
       end as origin_type,
       'invoice_snapshot'::text as source_type
     from public.fade_invoices as i
     join public.fade_sales as s
       on public.fade_canonical_sales_name(s.name) = public.fade_canonical_sales_name(
-        coalesce(i.data ->> 'salesKpiPembayaran', i.data ->> 'sales_kpi_pembayaran', '')
+        coalesce(nullif(btrim(i.data ->> 'salesKpiPembayaran'), ''), nullif(btrim(i.data ->> 'sales_kpi_pembayaran'), ''), '')
       )
     where i.paid_total > 0
-      and coalesce(i.data ->> 'lastPaymentDate', i.data ->> 'last_payment_date', i.data ->> 'tglBayarTerakhir', i.data ->> 'tanggal_bayar_terakhir', '') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+      and coalesce(nullif(btrim(i.data ->> 'lastPaymentDate'), ''), nullif(btrim(i.data ->> 'last_payment_date'), ''), nullif(btrim(i.data ->> 'tglBayarTerakhir'), ''), nullif(btrim(i.data ->> 'tanggal_bayar_terakhir'), ''), '') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
       and not exists (select 1 from public.fade_payment_ledger as p where p.invoice_id = i.id)
       and ((caller_role = 'sales_manager' and public.fade_is_aru_active_sales_name(s.name) and s.is_active)
         or (caller_role = 'sales' and s.id = current_sales_id))
@@ -275,14 +281,13 @@ create policy fade_invoices_read_by_role on public.fade_invoices
     public.fade_current_role() = 'admin'
     or (public.fade_current_role() = 'sales_manager' and public.fade_manager_can_read_active_sales_data(sales_id, data))
     or (public.fade_current_role() = 'sales'
-      and public.fade_sales_can_read_own_sales_data(data)
       and (
         sales_id = public.fade_current_sales_id()
         or public.fade_sales_attribution_is_current(
           coalesce(nullif(btrim(data ->> 'salesKpiOrder'), ''), nullif(btrim(data ->> 'sales_kpi_order'), ''), nullif(btrim(data ->> 'salesKpi'), ''), nullif(btrim(data ->> 'sales_kpi'), ''))
         )
       )
-    ))
+    )
   );
 
 drop policy if exists fade_targets_read_by_role on public.fade_targets;

@@ -17,6 +17,9 @@ assert.match(sql, /function public\.fade_is_aru_active_sales_id\(candidate_id te
   'Manager access must resolve only active members in the five-person allowlist');
 assert.match(sql, /SLS-ALD[\s\S]*SLS-AKI[\s\S]*SLS-NIK[\s\S]*SLS-RUD[\s\S]*SLS-ROL/i,
   'Manager eligibility must be anchored to the five stable Sales IDs');
+const rosterSeed = sql.match(/insert into public\.fade_sales[\s\S]*?on conflict \(id\) do nothing;/i)?.[0] || '';
+assert.match(rosterSeed, /'SLS-RUD'[\s\S]*'Rudin'[\s\S]*'sales_rudin'[\s\S]*true/i,
+  'the migration must ensure the fifth active team member exists without overwriting a client-provided roster row');
 assert.match(sql, /function public\.fade_sales_attribution_is_current\(candidate_name text\)[\s\S]*?count\(\*\) = 1[\s\S]*?fade_current_sales_id/i,
   'name-based Sales order attribution must resolve uniquely to the signed-in stable Sales ID');
 assert.match(sql, /function public\.fade_manager_can_read_active_sales_data\(candidate_sales_id text, source_data jsonb\)[\s\S]*?fade_is_aru_active_sales_id[\s\S]*?jsonb_each_text[\s\S]*?fade_is_aru_active_sales_name/i,
@@ -57,14 +60,14 @@ assert.match(sql, /fade_invoices_read_by_role[\s\S]*?fade_current_role\(\) = 'sa
 assert.match(sql, /fade_invoices_read_by_role[\s\S]*?fade_current_role\(\) = 'sales'[\s\S]*?sales_id = public\.fade_current_sales_id\(\)[\s\S]*?salesKpiOrder/i,
   'Sales invoices must be their own current account or order attribution');
 const invoicePolicy = sql.match(/create policy fade_invoices_read_by_role[\s\S]*?\);/i)[0];
-assert.match(invoicePolicy, /public\.fade_current_role\(\) = 'sales'\s+and\s+public\.fade_sales_can_read_own_sales_data\(data\)\s+and\s*\([\s\S]*?sales_id = public\.fade_current_sales_id\(\)[\s\S]*?fade_sales_attribution_is_current/i,
-  'a Sales-owned invoice must also reject any other Sales/PIC attribution in its full JSON row');
+assert.match(invoicePolicy, /public\.fade_current_role\(\) = 'sales'[\s\S]*?\(\s*sales_id = public\.fade_current_sales_id\(\)[\s\S]*?fade_sales_attribution_is_current/i,
+  'a Sales account may read an invoice assigned to its stable PIC ID or order attribution');
 assert.match(invoicePolicy, /fade_sales_attribution_is_current/i,
   'Sales order name attribution must use the unique-ID resolver');
-assert.equal((sql.match(/nullif\(btrim\((?:i\.)?data ->> 'salesKpiOrder'\), ''\)/gi) || []).length, 3,
-  'invoice and store order-attribution fallbacks must treat whitespace-only preferred values as blank');
-assert.doesNotMatch(invoicePolicy, /salesKpiPembayaran|fade_sales_collected_invoice/i,
-  'payment attribution alone must not expose a full invoice to Sales');
+assert.equal((sql.match(/nullif\(btrim\((?:i\.)?data ->> 'salesKpiOrder'\), ''\)/gi) || []).length, 7,
+  'invoice, store, and Collection order-attribution fallbacks must treat whitespace-only preferred values as blank');
+assert.doesNotMatch(invoicePolicy, /salesKpiPembayaran|fade_sales_collected_invoice|fade_sales_can_read_own_sales_data/i,
+  'payment attribution or unrelated row attributions must not control full invoice access');
 assert.match(sql, /create policy fade_payment_ledger_read_by_role[\s\S]*?using\s*\(public\.fade_current_role\(\) = 'admin'\)/i,
   'raw ledger table access must remain Admin-only');
 
@@ -76,6 +79,10 @@ for (const safeField of ['invoiceId', 'date', 'amount', 'salesName', 'storeName'
 }
 assert.doesNotMatch(rpc, /'salesHistoris'|'orderSalesName'|'invoice_total'|'outstanding'|'data'/i,
   'the Collection projection must not expose full invoice or historical-owner fields');
+assert.match(rpc, /coalesce\(nullif\(btrim\(i\.data ->> 'salesKpiPembayaran'\), ''\),\s*nullif\(btrim\(i\.data ->> 'sales_kpi_pembayaran'\), ''\)/i,
+  'blank camelCase payment attribution must fall through to a populated snake_case alias');
+assert.match(rpc, /coalesce\(nullif\(btrim\(i\.data ->> 'lastPaymentDate'\), ''\),\s*nullif\(btrim\(i\.data ->> 'last_payment_date'\), ''\)/i,
+  'blank camelCase payment date must fall through to a populated snake_case alias');
 assert.match(sql, /revoke all on function public\.fade_scoped_collection_payments\(\) from public, anon/i,
   'the Collection function must not be executable by public or anonymous users');
 assert.match(sql, /grant execute on function public\.fade_scoped_collection_payments\(\) to authenticated/i,
