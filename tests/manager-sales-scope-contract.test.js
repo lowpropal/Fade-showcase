@@ -6,20 +6,30 @@ const path = require('node:path');
 
 const root = path.join(__dirname, '..');
 const migrationPath = path.join(root, 'supabase/migrations/202612030006_fade_manager_sales_scope.sql');
+const rosterMigrationPath = path.join(root, 'supabase/migrations/202612040008_correct_aru_roster_and_bound_consignment_rls.sql');
+const attributionGuardMigrationPath = path.join(root, 'supabase/migrations/202612040009_ignore_sales_mapping_metadata_in_rls.sql');
 const importer = fs.readFileSync(path.join(root, 'assets/js/engine/master-data-importer.js'), 'utf8');
 assert.ok(fs.existsSync(migrationPath), 'the Manager/Sales RLS scope migration must be present');
+assert.ok(fs.existsSync(rosterMigrationPath), 'the corrected Aru roster migration must be present');
+assert.ok(fs.existsSync(attributionGuardMigrationPath), 'the attribution metadata guard migration must be present');
 const sql = fs.readFileSync(migrationPath, 'utf8');
+const rosterSql = fs.readFileSync(rosterMigrationPath, 'utf8');
+const attributionGuardSql = fs.readFileSync(attributionGuardMigrationPath, 'utf8');
 
 assert.match(importer, /rudin\s*:\s*'SLS-RUD'/i, 'Rudin must have a stable Sales ID');
 assert.match(importer, /rudin\s*:\s*'sales_rudin'/i, 'Rudin must retain the canonical Sales username');
+assert.match(importer, /nurdin\s*:\s*'SLS-NUR'/i, 'Nurdin must keep the ID used by the team roster and existing data');
 
-assert.match(sql, /function public\.fade_is_aru_active_sales_id\(candidate_id text\)[\s\S]*?is_active[\s\S]*?aldy[\s\S]*?akim[\s\S]*?niko[\s\S]*?rudin[\s\S]*?ronald/i,
-  'Manager access must resolve only active members in the five-person allowlist');
-assert.match(sql, /SLS-ALD[\s\S]*SLS-AKI[\s\S]*SLS-NIK[\s\S]*SLS-RUD[\s\S]*SLS-ROL/i,
-  'Manager eligibility must be anchored to the five stable Sales IDs');
+assert.match(rosterSql, /function public\.fade_is_aru_active_sales_id\(candidate_id text\)[\s\S]*?is_active[\s\S]*?aldy[\s\S]*?akim[\s\S]*?niko[\s\S]*?nurdin[\s\S]*?ronald/i,
+  'Manager access must resolve only active members in the corrected five-person allowlist');
+assert.match(rosterSql, /SLS-ALD[\s\S]*SLS-AKI[\s\S]*SLS-NIK[\s\S]*SLS-NUR[\s\S]*SLS-ROL/i,
+  'Manager eligibility must be anchored to Aldy, Akim, Niko, Nurdin, and Ronald stable IDs');
+const finalIdScope = rosterSql.match(/function public\.fade_is_aru_active_sales_id\(candidate_id text\)[\s\S]*?\$\$;/i)?.[0] || '';
+assert.doesNotMatch(finalIdScope, /SLS-RUD|rudin/i,
+  'new Sales Rudin must not be included in Manager Aru access');
 const rosterSeed = sql.match(/insert into public\.fade_sales[\s\S]*?on conflict \(id\) do nothing;/i)?.[0] || '';
 assert.match(rosterSeed, /'SLS-RUD'[\s\S]*'Rudin'[\s\S]*'sales_rudin'[\s\S]*true/i,
-  'the migration must ensure the fifth active team member exists without overwriting a client-provided roster row');
+  'the earlier migration must preserve the separate Rudin Sales account without overwriting an existing row');
 assert.match(sql, /function public\.fade_sales_attribution_is_current\(candidate_name text\)[\s\S]*?count\(\*\) = 1[\s\S]*?fade_current_sales_id/i,
   'name-based Sales order attribution must resolve uniquely to the signed-in stable Sales ID');
 assert.match(sql, /function public\.fade_manager_can_read_active_sales_data\(candidate_sales_id text, source_data jsonb\)[\s\S]*?fade_is_aru_active_sales_id[\s\S]*?jsonb_each_text[\s\S]*?fade_is_aru_active_sales_name/i,
@@ -29,13 +39,21 @@ assert.match(ownSalesDataGuard, /fade_sales_attribution_is_current/i,
   'the Sales-owned row guard must compare attribution through the current Sales ID');
 assert.match(ownSalesDataGuard, /jsonb_each_text/i,
   'Sales-owned store, target, reward, and consignment projections must not expose another Sales name');
-const managerDataGuard = sql.match(/create or replace function public\.fade_manager_can_read_active_sales_data\(candidate_sales_id text, source_data jsonb\)[\s\S]*?\$\$;/i)?.[0] || '';
+const managerDataGuard = rosterSql.match(/create or replace function public\.fade_manager_can_read_active_sales_data\(candidate_sales_id text, source_data jsonb\)[\s\S]*?\$\$;/i)?.[0] || '';
 for (const idKeyPattern of ['salesid', 'sales_id', 'picid', 'pic_id']) {
   assert.ok(managerDataGuard.toLowerCase().includes(idKeyPattern), `Manager guard must inspect ${idKeyPattern} attribution IDs`);
   assert.ok(ownSalesDataGuard.toLowerCase().includes(idKeyPattern), `Sales guard must inspect ${idKeyPattern} attribution IDs`);
 }
-assert.match(managerDataGuard, /when\s+lower\(field\.key\)\s*~\s*'\(salesid\|sales_id\|picid\|pic_id\)\$'[\s\S]*?not\s+public\.fade_is_aru_active_sales_id\(btrim\(field\.value\)\)/i,
+assert.match(managerDataGuard, /candidate_sales_id\s+not\s+in\s*\('SLS-ALD',\s*'SLS-AKI',\s*'SLS-NIK',\s*'SLS-NUR',\s*'SLS-ROL'\)[\s\S]*?jsonb_each_text/i,
+  'Manager RLS must reject out-of-team Sales IDs before scanning row JSON');
+assert.match(managerDataGuard, /btrim\(field\.value\)\s+not\s+in\s*\('SLS-ALD',\s*'SLS-AKI',\s*'SLS-NIK',\s*'SLS-NUR',\s*'SLS-ROL'\)/i,
   'Manager rows must reject embedded attribution IDs outside the active team');
+const correctedManagerGuard = attributionGuardSql.match(/create or replace function public\.fade_manager_can_read_active_sales_data\(candidate_sales_id text, source_data jsonb\)[\s\S]*?\$\$;/i)?.[0] || '';
+const correctedSalesGuard = attributionGuardSql.match(/create or replace function public\.fade_sales_can_read_own_sales_data\(source_data jsonb\)[\s\S]*?\$\$;/i)?.[0] || '';
+assert.match(correctedManagerGuard, /where lower\(field\.key\)\s*~\s*'\(sales\|pic\)'\s+and lower\(field\.key\)\s*<>\s*'salesmappingstatus'/i,
+  'Manager RLS must ignore salesMappingStatus metadata instead of treating it as a Sales name');
+assert.match(correctedSalesGuard, /where lower\(field\.key\)\s*~\s*'\(sales\|pic\)'\s+and lower\(field\.key\)\s*<>\s*'salesmappingstatus'/i,
+  'Sales RLS must ignore salesMappingStatus metadata instead of treating it as a Sales name');
 assert.match(ownSalesDataGuard, /when\s+lower\(field\.key\)\s*~\s*'\(salesid\|sales_id\|picid\|pic_id\)\$'[\s\S]*?btrim\(field\.value\)\s*<>\s*public\.fade_current_sales_id\(\)/i,
   'Sales rows must reject embedded attribution IDs that belong to another account');
 assert.doesNotMatch(sql, /create\s+or\s+replace\s+function public\.fade_manager_can_read_invoice\(/i,

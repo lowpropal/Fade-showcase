@@ -15,6 +15,16 @@ const invoices = [
     qty: 3, invoiceTotal: 300, paidTotal: 50, lastPaymentDate: '2026-11-06', paymentSnapshotAvailable: true
   },
   {
+    id: 'NURDIN-TEAM', date: '2026-11-06', salesName: 'Nurdin', salesHistoris: 'Nurdin',
+    salesSaatIni: 'Nurdin', salesKpiOrder: 'Nurdin', salesKpiPembayaran: 'Nurdin',
+    qty: 4, invoiceTotal: 400, paidTotal: 0, paymentSnapshotAvailable: true
+  },
+  {
+    id: 'RUDIN-NEW', date: '2026-11-06', salesName: 'Rudin', salesHistoris: 'Rudin',
+    salesSaatIni: 'Rudin', salesKpiOrder: 'Rudin', salesKpiPembayaran: 'Rudin',
+    qty: 5, invoiceTotal: 500, paidTotal: 0, paymentSnapshotAvailable: true
+  },
+  {
     id: 'HISTORIC-ONLY', date: '2026-11-07', salesName: 'Mey', salesHistoris: 'Mey',
     salesSaatIni: 'Mey', salesKpiOrder: 'Mey', salesKpiPembayaran: 'Ismail',
     qty: 99, invoiceTotal: 9900, paidTotal: 900, lastPaymentDate: '2026-11-07', paymentSnapshotAvailable: true
@@ -23,12 +33,16 @@ const invoices = [
 
 assert.deepEqual(
   engine.filterByScope(invoices, 'sales_manager', null, 'all').map((invoice) => invoice.id),
-  ['TEAM-1'],
+  ['TEAM-1', 'NURDIN-TEAM'],
   'Manager general invoice views must exclude historic invoices even when the active team collects their payment'
 );
+assert.equal(engine.isAruActiveSalesName('Nurdin'), true,
+  'Nurdin is an active Aru team member');
+assert.equal(engine.isAruActiveSalesName('Rudin'), false,
+  'new Sales Rudin is not part of Manager Aru scope');
 assert.deepEqual(
   engine.filterByAttribution(invoices, 'order', 'sales_manager', null, 'all').map((invoice) => invoice.id),
-  ['TEAM-1'],
+  ['TEAM-1', 'NURDIN-TEAM'],
   'Manager sales and order metrics must exclude historical Sales attribution'
 );
 assert.deepEqual(
@@ -38,7 +52,7 @@ assert.deepEqual(
 );
 assert.deepEqual(
   engine.filterByAttribution(invoices, 'payment', 'sales_manager', null, 'all').map((invoice) => invoice.id),
-  ['HANDOVER-1', 'TEAM-1'],
+  ['HANDOVER-1', 'TEAM-1', 'NURDIN-TEAM'],
   'Manager collection may include historic invoices only when an active Aru member is the payment owner'
 );
 assert.deepEqual(
@@ -55,8 +69,8 @@ const summary = engine.calculateSummary(invoices, {}, {
     { invoiceId: 'TEAM-1', storeName: 'Team Shop', invoiceDate: '2026-11-06', date: '2026-11-06', amount: 50, salesName: 'Aldy', originType: 'own', sourceType: 'invoice_snapshot' }
   ]
 });
-assert.equal(summary.totalQty, 3, 'Manager sales KPI must count only active-team order attribution');
-assert.equal(summary.totalCurrentPicInvoicesInScope, 1, 'Manager general portfolio must exclude historical-only invoices');
+assert.equal(summary.totalQty, 7, 'Manager sales KPI must count only active-team order attribution');
+assert.equal(summary.totalCurrentPicInvoicesInScope, 2, 'Manager general portfolio must include Nurdin and exclude historical-only invoices');
 assert.equal(summary.pembayaranMasuk, 150, 'Manager Collection must retain active-team paid invoices including handover');
 assert.equal(summary.paymentOriginTotals.handover, 100, 'Manager Collection must identify handover payment totals');
 assert.equal(summary.paymentOriginTotals.own, 50, 'Manager Collection must identify own-order payments');
@@ -105,7 +119,7 @@ const comparison = engine.calculateComparison(invoices, {}, {
 });
 assert.deepEqual(
   comparison.rows.map((row) => row.sales).sort(),
-  ['Aldy', 'Akim', 'Niko', 'Ronald', 'Rudin'].sort(),
+  ['Aldy', 'Akim', 'Niko', 'Nurdin', 'Ronald'].sort(),
   'Manager comparison must contain only the five named Aru members'
 );
 assert.equal(comparison.rows.some((row) => ['Ismail', 'Mey'].includes(row.sales)), false,

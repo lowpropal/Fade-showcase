@@ -34,7 +34,7 @@
     { name: 'Aldy', id: 'SLS-ALD' },
     { name: 'Akim', id: 'SLS-AKI' },
     { name: 'Niko', id: 'SLS-NIK' },
-    { name: 'Rudin', id: 'SLS-RUD' },
+    { name: 'Nurdin', id: 'SLS-NUR' },
     { name: 'Ronald', id: 'SLS-ROL' }
   ];
 
