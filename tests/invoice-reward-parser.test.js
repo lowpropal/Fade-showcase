@@ -135,6 +135,32 @@ const incompleteDetailSchema = context.FADE_MASTER_IMPORTER.parseInvoiceDetails(
 assert.match(incompleteDetailSchema.warnings[0], /Invoice_Detail header: kolom .* tidak ditemukan/);
 assert.equal(incompleteDetailSchema.invalidInvoiceIds.has('INV-2'), true, 'missing fixed detail columns prevent overwriting the stored detail group');
 
+const blankOptionalDetailFields = context.FADE_MASTER_IMPORTER.parseInvoiceDetails([
+  ['Invoice_ID', 'Tanggal_Invoice', 'Client_ID', 'Nama_Toko', 'Sales_Saat_Ini', 'Jenis_Transaksi', 'SKU', 'Nama_Produk', 'Kategori', 'Status_Baris', 'Qty', 'Harga_Satuan_IDR', 'Net_IDR', 'Potongan_Baris_IDR', 'Catatan', 'Alokasi_Diskon_Faktur_IDR', 'Net_Setelah_Diskon_Faktur_IDR', 'Sales_KPI_Order', 'KPI_ID QTY'],
+  ['INV-OPTIONAL', '2026-11-03', 'CLI-1', 'Toko Satu', 'Aru', 'Reguler', 'SKU-A', 'Produk', 'Pod', 'Terjual', 2, 500, 1000, 0, '', '', '', 'Aru', '']
+]);
+assert.equal(blankOptionalDetailFields['INV-OPTIONAL'].length, 1,
+  'blank optional detail columns must not prevent valid detail rows from being imported');
+assert.equal(blankOptionalDetailFields.invalidInvoiceIds.has('INV-OPTIONAL'), false,
+  'blank optional detail columns must not mark the invoice detail group invalid');
+assert.equal(blankOptionalDetailFields['INV-OPTIONAL'][0].invoiceDiscountAllocation, null,
+  'blank optional money fields must remain blank instead of becoming zero');
+assert.equal(blankOptionalDetailFields['INV-OPTIONAL'][0].netAfterInvoiceDiscount, null,
+  'blank optional net value must remain blank instead of becoming zero');
+assert.equal(blankOptionalDetailFields['INV-OPTIONAL'][0].kpiIdQty, '',
+  'a blank KPI QTY key stays blank rather than being fabricated during import');
+assert.equal(blankOptionalDetailFields.warnings.length, 1,
+  'optional blank values must be summarized once rather than once per detail row');
+assert.match(blankOptionalDetailFields.warnings[0], /Alokasi_Diskon_Faktur_IDR.*Net_Setelah_Diskon_Faktur_IDR.*KPI_ID QTY/);
+
+const invalidOptionalDetailNumber = context.FADE_MASTER_IMPORTER.parseInvoiceDetails([
+  ['Invoice_ID', 'Tanggal_Invoice', 'Client_ID', 'Nama_Toko', 'Sales_Saat_Ini', 'Jenis_Transaksi', 'SKU', 'Nama_Produk', 'Kategori', 'Status_Baris', 'Qty', 'Harga_Satuan_IDR', 'Net_IDR', 'Potongan_Baris_IDR', 'Catatan', 'Alokasi_Diskon_Faktur_IDR', 'Net_Setelah_Diskon_Faktur_IDR', 'Sales_KPI_Order', 'KPI_ID QTY'],
+  ['INV-INVALID-OPTIONAL', '2026-11-03', 'CLI-1', 'Toko Satu', 'Aru', 'Reguler', 'SKU-A', 'Produk', 'Pod', 'Terjual', 2, 500, 1000, 0, '', 'abc', '', 'Aru', '']
+]);
+assert.equal(invalidOptionalDetailNumber.invalidInvoiceIds.has('INV-INVALID-OPTIONAL'), true,
+  'non-empty invalid optional numeric values must still invalidate the invoice detail group');
+assert.match(invalidOptionalDetailNumber.warnings[0], /alokasi_diskon_faktur_idr bukan angka/);
+
 const targetRows = [
   ['Periode', 'Sales', 'Target_PCS', 'QTY_Terjual', 'Revenue_IDR'],
   ['2026-11', 'Aru', '', '', 1200]
@@ -143,12 +169,21 @@ const targets = context.FADE_MASTER_IMPORTER.parseSalesTargets(targetRows, [{ id
 assert.equal(targets[0].targetSet, false, 'blank target remains unset, not zero');
 assert.deepEqual(Array.from(targets.warnings), [
   'Sales_Monthly header: kolom terbayar_idr, outstanding_idr, invoice_count, client_count tidak ditemukan; nilai lama dipertahankan bila tersedia.',
-  'Sales_Monthly baris 2 (Aru, 2026-11): Target_PCS kosong; target belum ditetapkan.',
-  'Sales_Monthly baris 2 (Aru, 2026-11): QTY_TERJUAL kosong; nilai lama dipertahankan bila tersedia.'
+  'Sales_Monthly: Target_PCS kosong pada 1 baris (contoh baris 2); target belum ditetapkan.',
+  'Sales_Monthly: Qty_Terjual kosong pada 1 baris (contoh baris 2); nilai lama dipertahankan bila tersedia.'
 ]);
 const priorTargets = context.FADE_MASTER_IMPORTER.preserveSalesMonthlyValues(targets, [{ key: targets[0].key, target: 600, qty: 25, revenue: 1200, salesType: 'Staff' }]);
 assert.equal(priorTargets[0].data.qty, 25, 'blank metric keeps the value already stored for the same Sales/month');
 assert.equal(priorTargets[0].targetSet, false, 'blank target remains unset even when a previous target row exists');
+
+const manyBlankTargets = context.FADE_MASTER_IMPORTER.parseSalesTargets([
+  ['KPI_ID', 'Periode', 'Sales', 'Jenis_Sales', 'Target_PCS', 'Qty_Terjual', 'Achievement', 'Gap_PCS', 'Revenue_IDR', 'Terbayar_IDR', 'Outstanding_IDR', 'Invoice_Count', 'Client_Count'],
+  ...Array.from({ length: 20 }, (_, index) => ['', '2026-11', 'Sales ' + (index + 1), 'Staff', '', 1, 0, 0, 1000, 500, 500, 1, 1])
+]);
+assert.equal(manyBlankTargets.length, 20, 'a blank optional target does not discard its monthly metric row');
+assert.equal(manyBlankTargets.warnings.length, 1, 'same-field blank targets are summarized rather than warned one row at a time');
+assert.match(manyBlankTargets.warnings[0], /Target_PCS kosong pada 20 baris/);
+assert.match(manyBlankTargets.warnings[0], /contoh baris 2, 3, 4/);
 
 const preservedRewards = context.FADE_MASTER_IMPORTER.preserveRewardValues(incompleteRewards, [{ rewardId: 'RWD-2', sourceInvoiceValue: 875, qtyDevice: 4 }]);
 assert.equal(preservedRewards[0].sourceInvoiceValue, 875, 'blank Reward_ID fields keep the existing numeric value');
