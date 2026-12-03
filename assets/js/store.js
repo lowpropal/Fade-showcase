@@ -35,6 +35,8 @@
   ]);
   var pendingBackendWrites = Promise.resolve();
   var volatileBackendCache = null;
+  var scopedCollectionPayments = [];
+  var scopedCollectionPaymentBasis = 'unavailable';
 
   function readCachedValue(key, fallback) {
     if (DATASET_KEYS.has(key)) {
@@ -116,6 +118,8 @@
     volatileBackendCache[STORAGE_KEYS.SALES] = [];
     volatileBackendCache[STORAGE_KEYS.STORES] = [];
     volatileBackendCache[STORAGE_KEYS.CONSIGNMENT] = [];
+    scopedCollectionPayments = [];
+    scopedCollectionPaymentBasis = 'unavailable';
   }
 
   function getInvoices() {
@@ -143,6 +147,14 @@
 
   function getPaymentLedger() {
     return readCachedValue(STORAGE_KEYS.PAYMENT_LEDGER, []);
+  }
+
+  function getScopedCollectionPayments() {
+    return scopedCollectionPayments;
+  }
+
+  function getScopedCollectionPaymentBasis() {
+    return scopedCollectionPaymentBasis;
   }
 
   function savePaymentLedger(payments, options) {
@@ -482,6 +494,8 @@
     memoryCache[STORAGE_KEYS.CONSIGNMENT] = dataset.consignment || [];
 
     volatileBackendCache = memoryCache;
+    scopedCollectionPayments = Array.isArray(dataset.scopedCollectionPayments) ? dataset.scopedCollectionPayments : [];
+    scopedCollectionPaymentBasis = dataset.scopedCollectionPaymentBasis || 'unavailable';
     try {
       DATASET_KEYS.forEach(function (key) { localStorage.removeItem(key); });
       localStorage.removeItem(STORAGE_KEYS.INITIALIZED);
@@ -491,6 +505,8 @@
   }
 
   function clearSession() {
+    scopedCollectionPayments = [];
+    scopedCollectionPaymentBasis = 'unavailable';
     try {
       localStorage.removeItem(STORAGE_KEYS.SESSION);
       [
@@ -755,6 +771,8 @@
     saveInvoices: saveInvoices,
     getRewards: getRewards,
     getPaymentLedger: getPaymentLedger,
+    getScopedCollectionPayments: getScopedCollectionPayments,
+    getScopedCollectionPaymentBasis: getScopedCollectionPaymentBasis,
     savePaymentLedger: savePaymentLedger,
     getConsignmentBalances: getConsignmentBalances,
     saveConsignmentBalances: saveConsignmentBalances,

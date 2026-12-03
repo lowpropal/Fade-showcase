@@ -30,6 +30,34 @@
     return canonicalSalesName(left).toLocaleLowerCase('id-ID') === canonicalSalesName(right).toLocaleLowerCase('id-ID');
   }
 
+  var ARU_ACTIVE_SALES = [
+    { name: 'Aldy', id: 'SLS-ALD' },
+    { name: 'Akim', id: 'SLS-AKI' },
+    { name: 'Niko', id: 'SLS-NIK' },
+    { name: 'Rudin', id: 'SLS-RUD' },
+    { name: 'Ronald', id: 'SLS-ROL' }
+  ];
+
+  function isAruActiveSalesName(value) {
+    return ARU_ACTIVE_SALES.some(function (sales) { return salesNamesMatch(sales.name, value); });
+  }
+
+  function aruSalesNameForId(value) {
+    var id = String(value || '').trim().toUpperCase();
+    var match = ARU_ACTIVE_SALES.find(function (sales) { return sales.id === id; });
+    return match ? match.name : '';
+  }
+
+  function isAruGeneralInvoice(invoice) {
+    invoice = invoice || {};
+    var attributions = [
+      invoice.salesHistoris || invoice.sales_historis || invoice.sales_lama,
+      invoice.salesKpiOrder || invoice.sales_kpi_order || invoice.salesKpi || invoice.sales_kpi,
+      invoice.salesSaatIni || invoice.sales_saat_ini || invoice.salesName || invoice.sales_name || invoice.sales || invoice.s
+    ].map(canonicalSalesName).filter(Boolean);
+    return attributions.length > 0 && attributions.every(isAruActiveSalesName);
+  }
+
   // Invoice State calculation as of a specific date
   function evaluateInvoiceState(inv, asOfIso) {
     var asOfDate = d(asOfIso);
@@ -135,6 +163,12 @@
         return salesNamesMatch(getCurrentSalesName(i), userSalesName);
       });
     }
+    if (role === 'sales_manager') {
+      return (invoices || []).filter(function (invoice) {
+        return isAruGeneralInvoice(invoice)
+          && (!selectedSales || selectedSales === 'all' || salesNamesMatch(getCurrentSalesName(invoice), selectedSales));
+      });
+    }
     if (!selectedSales || selectedSales === 'all') {
       return invoices;
     }
@@ -163,6 +197,14 @@
     if (role === 'sales') {
       return (invoices || []).filter(function (invoice) { return salesNamesMatch(getter(invoice), userSalesName); });
     }
+    if (role === 'sales_manager') {
+      return (invoices || []).filter(function (invoice) {
+        var attributedSales = getter(invoice);
+        if (!isAruActiveSalesName(attributedSales)) return false;
+        if (selectedSales && selectedSales !== 'all' && !salesNamesMatch(attributedSales, selectedSales)) return false;
+        return attribution === 'payment' || isAruGeneralInvoice(invoice);
+      });
+    }
     if (!selectedSales || selectedSales === 'all') return invoices || [];
     return (invoices || []).filter(function (invoice) { return salesNamesMatch(getter(invoice), selectedSales); });
   }
@@ -181,6 +223,10 @@
     var currentPicInvoices = filterByScope(invoices, role, userSales, selectedSales);
     var orderInvoices = filterByAttribution(invoices, 'order', role, userSales, selectedSales);
     var paymentLedger = Array.isArray(options.paymentLedger) ? options.paymentLedger : [];
+    var requiresScopedCollectionPayments = role === 'sales_manager' || role === 'sales';
+    var hasScopedCollectionPayments = requiresScopedCollectionPayments
+      && Array.isArray(options.scopedCollectionPayments);
+    var scopedCollectionPayments = hasScopedCollectionPayments ? options.scopedCollectionPayments : [];
 
     var inRangeInvoices = orderInvoices.filter(function (i) {
       var dStr = i.invoice_date || i.date || i.tanggal || i.d;
@@ -223,17 +269,44 @@
       return (Object.prototype.hasOwnProperty.call(invoice, 'paidTotal') && invoice.paidTotal != null)
         || (Object.prototype.hasOwnProperty.call(invoice, 'paid_total_idr') && invoice.paid_total_idr != null);
     });
-    var paymentBasis = paymentLedger.length ? 'ledger' : (hasInvoicePaymentSnapshot ? 'invoice_snapshot' : 'unavailable');
+    var paymentBasis = requiresScopedCollectionPayments
+      ? (hasScopedCollectionPayments ? (options.scopedCollectionPaymentBasis || 'unavailable') : 'unavailable')
+      : (paymentLedger.length ? 'ledger' : (hasInvoicePaymentSnapshot ? 'invoice_snapshot' : 'unavailable'));
     var paymentMissingDetailsCount = 0;
 
     function matchesPaymentSales(collectorName) {
       if (!collectorName) return false;
-      return role === 'sales'
-        ? salesNamesMatch(collectorName, userSales)
-        : (!selectedSales || selectedSales === 'all' || salesNamesMatch(collectorName, selectedSales));
+      if (role === 'sales') return salesNamesMatch(collectorName, userSales);
+      if (role === 'sales_manager' && !isAruActiveSalesName(collectorName)) return false;
+      return !selectedSales || selectedSales === 'all' || salesNamesMatch(collectorName, selectedSales);
     }
 
-    if (paymentLedger.length) {
+    if (hasScopedCollectionPayments) {
+      scopedCollectionPayments.forEach(function (payment) {
+        var paymentDate = payment.date || payment.paymentDate || payment.payment_date || '';
+        var collectorName = canonicalSalesName(payment.salesName || payment.sales_name || '');
+        if (!matchesPaymentSales(collectorName) || paymentDate < pContext.dari || paymentDate > paymentRangeEnd) return;
+        var invoiceId = String(payment.invoiceId || payment.invoice_id || '').trim();
+        if (!invoiceId) return;
+        var amount = Number(payment.amount != null ? payment.amount : (payment.amount_idr || 0));
+        if (amount <= 0) return;
+        paymentTransactions.push({
+          id: String(payment.id || payment.paymentId || payment.payment_id || invoiceId),
+          invoiceId: invoiceId,
+          date: paymentDate,
+          amount: amount,
+          salesName: collectorName,
+          storeName: String(payment.storeName || payment.store_name || ''),
+          invoiceDate: String(payment.invoiceDate || payment.invoice_date || ''),
+          originType: payment.originType || payment.origin_type || 'unknown',
+          sourceType: payment.sourceType || payment.source_type || paymentBasis
+        });
+        totalPayments += amount;
+      });
+    } else if (requiresScopedCollectionPayments) {
+      // Non-Admin roles must not fall back to raw invoice or ledger data.
+      // Their collection totals come only from the server-scoped projection.
+    } else if (paymentLedger.length) {
       paymentLedger.forEach(function (payment) {
         var paymentDate = payment.date || payment.paymentDate || payment.payment_date || '';
         var collectorName = canonicalSalesName(payment.salesName || payment.sales_name || payment.collectorName || '');
@@ -283,7 +356,7 @@
     paymentTransactions.forEach(function (payment) {
       var collector = canonicalSalesName(payment.salesName);
       var owner = canonicalSalesName(payment.orderSalesName);
-      payment.originType = !collector || !owner ? 'unknown' : (salesNamesMatch(collector, owner) ? 'own' : 'handover');
+      payment.originType = payment.originType || (!collector || !owner ? 'unknown' : (salesNamesMatch(collector, owner) ? 'own' : 'handover'));
       paymentOriginTotals[payment.originType] += payment.amount;
     });
 
@@ -349,16 +422,22 @@
       var targetEntries = Object.keys(targets).map(function (targetKey) {
         var parts = targetKey.split('|');
         var meta = monthlyMetrics.find(function (row) { return row.key === targetKey; }) || null;
+        var salesId = String((meta && meta.salesId) || parts[0] || '');
         return {
           key: targetKey,
           period: String((meta && meta.period) || parts[1] || '').slice(0, 7),
-          salesName: canonicalSalesName(meta && meta.salesName),
+          salesName: canonicalSalesName((meta && meta.salesName) || aruSalesNameForId(salesId)),
           rawSalesName: String((meta && meta.salesName) || '').trim(),
-          salesId: String((meta && meta.salesId) || parts[0] || ''),
+          salesId: salesId,
           target: targets[targetKey],
           targetSet: meta ? meta.targetSet !== false : targets[targetKey] != null
         };
       });
+      if (role === 'sales_manager') {
+        targetEntries = targetEntries.filter(function (entry) {
+          return isAruActiveSalesName(entry.salesName) || !!aruSalesNameForId(entry.salesId);
+        });
+      }
 
       function addTarget(entry) {
         if (!entry) return;
@@ -457,30 +536,38 @@
     var metric = options.metric || 'qty';
 
     var salesMap = {};
+    if (options.role === 'sales_manager') {
+      ARU_ACTIVE_SALES.forEach(function (sales) { salesMap[sales.name] = []; });
+    }
     invoices.forEach(function (i) {
       var names = new Set([getOrderSalesName(i), getCurrentSalesName(i)].filter(function (name) {
         return name && name.toLocaleLowerCase('id-ID') !== 'no sales';
       }));
       names.forEach(function (sName) {
+        if (options.role === 'sales_manager' && (!isAruActiveSalesName(sName) || !isAruGeneralInvoice(i))) return;
         if (!salesMap[sName]) salesMap[sName] = [];
         salesMap[sName].push(i);
       });
     });
-    (options.paymentLedger || []).forEach(function (payment) {
+    (options.role === 'sales_manager' ? (options.scopedCollectionPayments || []) : (options.paymentLedger || [])).forEach(function (payment) {
       var collector = canonicalSalesName(payment.salesName || payment.sales_name || '');
+      if (options.role === 'sales_manager' && !isAruActiveSalesName(collector)) return;
       if (collector && !salesMap[collector]) salesMap[collector] = [];
     });
 
     var rows = [];
     for (var sName in salesMap) {
       var sSummary = calculateSummary(invoices, targets, {
-        role: 'sales',
+        role: options.role === 'sales_manager' ? 'sales_manager' : 'sales',
         userSales: sName,
+        selectedSales: sName,
         mode: options.mode,
         periode: options.periode,
         snapshot: options.snapshot,
         salesMonthlyMetrics: options.salesMonthlyMetrics,
         paymentLedger: options.paymentLedger,
+        scopedCollectionPayments: options.scopedCollectionPayments,
+        scopedCollectionPaymentBasis: options.scopedCollectionPaymentBasis,
         startDate: options.startDate,
         endDate: options.endDate
       });
@@ -552,6 +639,9 @@
     getOrderSalesName: getOrderSalesName,
     getPaymentSalesName: getPaymentSalesName,
     canonicalSalesName: canonicalSalesName,
+    isAruActiveSalesName: isAruActiveSalesName,
+    getAruActiveSalesNames: function () { return ARU_ACTIVE_SALES.map(function (sales) { return sales.name; }); },
+    isAruGeneralInvoice: isAruGeneralInvoice,
     calculateSummary: calculateSummary,
     calculateComparison: calculateComparison,
     calculateMonthlyQtyBars: calculateMonthlyQtyBars
