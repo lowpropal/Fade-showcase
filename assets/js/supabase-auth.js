@@ -125,7 +125,7 @@
   }
 
   async function fetchAllRows(buildQuery) {
-    var pageSize = 500;
+    var pageSize = 1000;
     var rows = [];
     for (var start = 0; ; start += pageSize) {
       var result = await buildQuery().range(start, start + pageSize - 1);
@@ -152,23 +152,21 @@
       needsScopedCollection ? Promise.resolve([]) : fetchAllRows(function () { return client.from('fade_payment_ledger').select('*').order('payment_date').order('id'); }).catch(function (error) {
         if (error && (error.code === '42P01' || error.code === 'PGRST205')) return [];
         throw error;
-      })
+      }),
+      needsScopedCollection
+        ? client.rpc('fade_scoped_collection_payments').catch(function (error) { return { error: error }; })
+        : Promise.resolve(null)
     ]);
 
     var scopedCollection = { basis: 'unavailable', payments: [] };
-    if (needsScopedCollection) {
-      try {
-        var collectionResult = await client.rpc('fade_scoped_collection_payments');
-        if (collectionResult.error) throw collectionResult.error;
-        if (collectionResult.data && Array.isArray(collectionResult.data.payments)) {
-          scopedCollection = {
-            basis: collectionResult.data.basis || 'unavailable',
-            payments: collectionResult.data.payments
-          };
-        }
-      } catch (collectionError) {
-        console.warn('Scoped Collection summary is unavailable for this role.', collectionError);
-      }
+    var collectionResult = results[7];
+    if (collectionResult && collectionResult.error) {
+      console.warn('Scoped Collection summary is unavailable for this role.', collectionResult.error);
+    } else if (collectionResult && collectionResult.data && Array.isArray(collectionResult.data.payments)) {
+      scopedCollection = {
+        basis: collectionResult.data.basis || 'unavailable',
+        payments: collectionResult.data.payments
+      };
     }
 
     return {
