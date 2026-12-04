@@ -129,7 +129,7 @@
           <div id="statusBadgeContainer" class="flex items-center pt-0.5 max-w-full">
             <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-surface-1 text-xs font-medium text-text-secondary border border-border-subtle max-w-full">
               <span class="w-1.5 h-1.5 rounded-full bg-accent animate-pulse shrink-0"></span>
-              <span id="statusBadgeText" class="truncate max-w-[280px] sm:max-w-none">November 2026 · Data per 22/11/2026</span>
+              <span id="statusBadgeText" class="truncate max-w-[280px] sm:max-w-none">November 2026 · Data per 30/11/2026</span>
             </span>
           </div>
         </div>
@@ -222,7 +222,7 @@
                 </button>
                 <button type="button" data-preset="ytd" class="date-preset-btn w-full min-h-[44px] lg:min-h-[42px] text-left px-3 py-2 rounded-lg text-xs text-text-primary hover:bg-surface-hover transition-colors flex items-center justify-between gap-4">
                   <span>YTD 2026</span>
-                  <span class="text-[11px] text-text-muted whitespace-nowrap shrink-0">01 Jan–22 Nov</span>
+                  <span class="text-[11px] text-text-muted whitespace-nowrap shrink-0">01 Jan–30 Nov</span>
                 </button>
               </div>
               <div class="border-t border-border-subtle pt-3 flex flex-col gap-3">
@@ -234,7 +234,7 @@
                   </div>
                   <div class="flex flex-col gap-1">
                     <label for="customEndDate" class="text-[10px] text-text-muted">Sampai</label>
-                    <input id="customEndDate" type="date" value="2026-11-22" class="w-full min-w-0 min-h-[44px] lg:min-h-0 h-11 px-2.5 rounded-lg bg-surface-2 border border-border-default text-xs text-text-primary focus:outline-none focus:border-accent">
+                    <input id="customEndDate" type="date" value="2026-11-30" class="w-full min-w-0 min-h-[44px] lg:min-h-0 h-11 px-2.5 rounded-lg bg-surface-2 border border-border-default text-xs text-text-primary focus:outline-none focus:border-accent">
                   </div>
                 </div>
                 <button id="applyCustomDateBtn" type="button" class="w-full min-h-[44px] lg:min-h-0 h-11 rounded-lg bg-[var(--action-bg)] text-[var(--action-fg)] hover:opacity-90 font-semibold text-xs transition-colors">
@@ -298,13 +298,16 @@
               <span class="text-text-muted group-hover:text-accent transition-colors font-medium text-xs">↗ Detail</span>
             </div>
             <div class="mt-2 flex items-baseline gap-2">
-              <span id="kpiAchievementVal" class="text-xl sm:text-2xl lg:text-3xl font-bold text-text-primary tabular-nums tracking-tight">--%</span>
+              <span id="kpiAchievementVal" class="text-xl sm:text-2xl lg:text-3xl font-bold text-text-primary tabular-nums tracking-tight">Belum tersedia</span>
             </div>
             <div class="mt-3 flex flex-col gap-1.5">
               <div class="w-full h-1.5 rounded-full bg-surface-2 overflow-hidden">
                 <div id="kpiAchievementBar" class="h-full rounded-full bg-accent transition-all duration-500" style="width: 0%;"></div>
               </div>
-              <span id="kpiAchievementSub" class="text-xs leading-snug text-text-secondary tabular-nums whitespace-normal break-words">Realisasi -- pcs / Target -- pcs</span>
+              <div id="kpiAchievementSub" class="text-xs leading-snug text-text-secondary tabular-nums whitespace-normal break-words">
+                <span id="kpiSalesAchievementLine" class="block">Achievement Penjualan --%</span>
+                <span id="kpiCollectionAchievementLine" class="block">Achievement Collection belum tersedia</span>
+              </div>
             </div>
           </div>
 
@@ -314,9 +317,10 @@
               <span class="text-[11px] sm:text-xs font-semibold text-text-muted uppercase sm:tracking-wider whitespace-nowrap">Penjualan</span>
             </div>
             <div class="mt-2 min-w-0">
-              <span class="block text-[10px] sm:text-xs text-text-muted">Qty Berdasarkan Invoice</span>
-              <span id="kpiQtyVal" class="mt-0.5 block text-lg sm:text-2xl lg:text-3xl font-bold text-text-primary tabular-nums tracking-tight whitespace-nowrap">-- pcs</span>
+              <span class="block text-[10px] sm:text-xs text-text-muted">QTY Pencapaian / QTY Target</span>
+              <span id="kpiQtyVal" class="mt-0.5 block text-lg sm:text-2xl lg:text-3xl font-bold text-text-primary tabular-nums tracking-tight whitespace-nowrap">-- / -- pcs</span>
             </div>
+            <p id="kpiSalesAchievementText" class="mt-2 text-[10px] sm:text-xs text-text-secondary tabular-nums">Achievement Penjualan --%</p>
             <div class="mt-3 border-t border-border-subtle pt-2 flex items-center justify-between gap-2 min-w-0">
               <span class="text-[10px] sm:text-xs text-text-muted">Nilai Invoice</span>
               <span id="kpiRevenueVal" class="text-xs sm:text-sm font-semibold text-text-primary tabular-nums whitespace-nowrap">Rp --</span>
@@ -327,10 +331,10 @@
           <!-- Card 4: Pembayaran Diterima (Paired with Outstanding) -->
           <div data-kpi="pembayaran" class="col-span-1 kpi-card group relative flex flex-col p-3 sm:p-4 rounded-xl bg-surface-1 border border-border-subtle transition-colors cursor-pointer shadow-sm min-w-0">
             <div class="flex items-center justify-between gap-1">
-              <span class="text-[11px] sm:text-xs font-semibold text-text-muted uppercase sm:tracking-wider whitespace-nowrap">Pembayaran Masuk</span>
+              <span class="text-[11px] sm:text-xs font-semibold text-text-muted uppercase sm:tracking-wider whitespace-nowrap">Collection</span>
               <span class="text-text-muted group-hover:text-accent transition-colors font-medium text-xs shrink-0"><span class="hidden sm:inline">↗ Detail</span><span class="sm:hidden text-xs">↗</span></span>
             </div>
-            <button id="kpiPembayaranTotalBtn" type="button" class="mt-2 flex items-center min-w-0 text-left cursor-pointer hover:text-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent rounded-md" aria-label="Lihat semua rincian Pembayaran Masuk">
+            <button id="kpiPembayaranTotalBtn" type="button" class="mt-2 flex items-center min-w-0 text-left cursor-pointer hover:text-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent rounded-md" aria-label="Lihat semua rincian Collection">
               <span id="kpiPembayaranVal" class="text-[15px] sm:text-2xl lg:text-3xl font-bold text-text-primary tabular-nums tracking-tight whitespace-nowrap">Rp --</span>
             </button>
             <div class="mt-3 pt-2 border-t border-border-subtle flex flex-col gap-1.5 text-[11px] sm:text-xs">
@@ -338,6 +342,7 @@
               <button id="kpiPembayaranHandoverBtn" type="button" class="min-h-[44px] lg:min-h-0 w-full flex items-baseline justify-between gap-2 text-left leading-tight rounded-md cursor-pointer hover:text-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent" aria-label="Lihat rincian pembayaran hasil limpahan"><span>Hasil limpahan</span><strong id="kpiPembayaranHandoverVal" class="tabular-nums whitespace-nowrap">Rp --</strong></button>
               <button id="kpiPembayaranUnknownBtn" type="button" class="hidden min-h-[44px] lg:min-h-0 w-full items-baseline justify-between gap-2 text-left leading-tight rounded-md cursor-pointer hover:text-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent" aria-label="Lihat rincian pembayaran belum terpetakan"><span>Belum terpetakan</span><strong id="kpiPembayaranUnknownVal" class="tabular-nums whitespace-nowrap">Rp --</strong></button>
             </div>
+            <p id="kpiCollectionAchievementText" class="mt-2 text-[10px] sm:text-xs text-text-secondary">Achievement Collection belum tersedia · target belum ada di master</p>
           </div>
 
           <!-- Card 5: Total Outstanding (Paired with Pembayaran) -->
@@ -363,19 +368,6 @@
             </div>
           </div>
 
-          <!-- Card 6: Invoice & Outlet (Full width on mobile per master) -->
-          <div data-kpi="invoices" class="col-span-2 lg:col-span-1 kpi-card group relative flex flex-col justify-between p-3.5 sm:p-4 rounded-xl bg-surface-1 border border-border-subtle transition-colors cursor-pointer shadow-sm">
-            <div class="flex items-center justify-between gap-2">
-              <span class="text-xs font-semibold text-text-muted uppercase tracking-wider">Invoice & Outlet</span>
-              <span class="text-text-muted group-hover:text-accent transition-colors font-medium text-xs">↗ Detail</span>
-            </div>
-            <div class="mt-2 flex items-baseline gap-2">
-              <span id="kpiInvoicesVal" class="text-xl sm:text-2xl lg:text-3xl font-bold text-text-primary tabular-nums tracking-tight">-- Invoice</span>
-            </div>
-            <div class="mt-3 flex items-center gap-1.5">
-              <span id="kpiInvoicesSub" class="text-xs leading-snug text-text-secondary tabular-nums whitespace-normal break-words">Portofolio PIC sekarang dan rincian order sendiri / limpahan</span>
-            </div>
-          </div>
         </div>
 
         <!-- SECTION 2: CHARTS (1-COLUMN VERTICAL STACK: TREN PENJUALAN BULANAN -> STATUS PEMBAYARAN) -->
@@ -387,7 +379,7 @@
               <!-- Row 1: Headline + Period Badge -->
               <div class="flex flex-col items-start gap-2">
                 <h2 id="chartTitleText" class="text-base font-semibold text-text-primary tracking-tight">Tren Penjualan Bulanan</h2>
-                <span id="chartPeriodLabel" class="inline-flex items-center px-2 py-0.5 rounded-full bg-surface-2 text-xs text-text-muted border border-border-subtle whitespace-nowrap shrink-0">01 – 22 Nov 2026</span>
+                <span id="chartPeriodLabel" class="inline-flex items-center px-2 py-0.5 rounded-full bg-surface-2 text-xs text-text-muted border border-border-subtle whitespace-nowrap shrink-0">01 – 30 Nov 2026</span>
               </div>
 
               <!-- Row 2: Total Revenue (Left) & Controls (Right) -->
@@ -430,7 +422,7 @@
                       </div>
                       <div class="grid grid-cols-2 gap-3">
                         <label class="block min-w-0 text-xs text-text-secondary">Dari<input id="chartDateStart" type="date" value="2026-11-01" required class="mt-1 w-full min-w-0 min-h-11 px-2 rounded-lg border border-border-default bg-surface-2 text-text-primary focus:border-accent"></label>
-                        <label class="block min-w-0 text-xs text-text-secondary">Sampai<input id="chartDateEnd" type="date" value="2026-11-22" required class="mt-1 w-full min-w-0 min-h-11 px-2 rounded-lg border border-border-default bg-surface-2 text-text-primary focus:border-accent"></label>
+                        <label class="block min-w-0 text-xs text-text-secondary">Sampai<input id="chartDateEnd" type="date" value="2026-11-30" required class="mt-1 w-full min-w-0 min-h-11 px-2 rounded-lg border border-border-default bg-surface-2 text-text-primary focus:border-accent"></label>
                       </div>
                       <p id="chartDateError" class="mt-2 text-xs text-red-400" role="alert"></p>
                       <button type="submit" class="mt-3 w-full min-h-11 rounded-lg bg-[var(--action-bg)] text-[var(--action-fg)] font-semibold text-xs hover:opacity-90">Terapkan Rentang</button>
@@ -1073,7 +1065,7 @@
 
           <div class="flex flex-col gap-1.5">
             <label for="payDateInput" class="text-text-secondary font-medium">Tanggal Pembayaran</label>
-            <input id="payDateInput" type="date" value="2026-11-22" required class="min-h-[44px] h-11 px-3 rounded-lg bg-surface-2 border border-border-default text-text-primary focus:outline-none focus:border-accent">
+            <input id="payDateInput" type="date" required class="min-h-[44px] h-11 px-3 rounded-lg bg-surface-2 border border-border-default text-text-primary focus:outline-none focus:border-accent">
           </div>
         </div>
 
@@ -1203,16 +1195,16 @@
   <!-- ==================================================================== -->
   <!-- 6. ENGINE & APPLICATION CONTROLLER                                   -->
   <!-- ==================================================================== -->
-  <script src="./assets/js/engine/validator.js?v=20261202d"></script>
+  <script src="./assets/js/engine/validator.js?v=20261204a"></script>
   <script src="./assets/js/engine/excel-importer.js?v=20261202e"></script>
-  <script src="./assets/js/engine/master-data-importer.js?v=20261203a"></script>
-  <script src="./assets/js/engine/business-engine.js?v=20261204a"></script>
+  <script src="./assets/js/engine/master-data-importer.js?v=20261204b"></script>
+  <script src="./assets/js/engine/business-engine.js?v=20261204b"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="./assets/js/fade-config.js?v=20261202d"></script>
-  <script src="./assets/js/store.js?v=20261203a"></script>
+  <script src="./assets/js/store.js?v=20261204a"></script>
   <script src="./assets/js/supabase-auth.js?v=20261202d"></script>
-  <script src="./assets/js/components/store-drawer.js?v=20261126b"></script>
-  <script src="./assets/js/components/trend-chart.js?v=20261127b"></script>
+  <script src="./assets/js/components/store-drawer.js?v=20261204a"></script>
+  <script src="./assets/js/components/trend-chart.js?v=20261204a"></script>
   <script src="./assets/js/vendor/xlsx-reader.js?v=20261201f"></script>
   <script src="./assets/js/vendor/xlsx-writer.js?v=20261202a"></script>
   <script src="./assets/js/engine/master-exporter.js?v=20261202d"></script>
@@ -1304,7 +1296,7 @@
       var currentMode = 'bulan';
       var currentPeriod = '2026-11';
       var customStartDate = '2026-11-01';
-      var customEndDate = '2026-11-22';
+      var customEndDate = '2026-11-30';
       var invoiceRangeStart = '';
       var invoiceRangeEnd = '';
       var currentSalesFilter = session.role === 'sales' ? session.salesName : 'all';
@@ -1382,7 +1374,7 @@
       }
 
       function getRoleSalesFilterLabel() {
-        return session.role === 'sales_manager' ? 'Semua anggota tim aktif' : 'Semua Sales';
+        return session.role === 'sales_manager' ? 'ARU TEAM' : 'Semua Sales';
       }
 
       function labelRoleSalesFilter(select) {
@@ -1494,7 +1486,7 @@
         var accessible = FADE_ENGINE.filterByScope(FADE_STORE.getInvoices(), session.role, session.salesName, 'all');
         var salesFilter = document.getElementById('storeSearchSalesFilter');
         labelRoleSalesFilter(salesFilter);
-        var asOf = FADE_ENGINE.resolvePeriod(currentPeriod, currentMode, '2026-11-22', customStartDate, customEndDate).asOf;
+        var asOf = FADE_ENGINE.resolvePeriod(currentPeriod, currentMode, '2026-11-30', customStartDate, customEndDate).asOf;
         if (session.role === 'admin' || session.role === 'sales_manager') {
           var salesOptions = Array.from(new Set(accessible.map(FADE_ENGINE.getCurrentSalesName).filter(Boolean))).sort(function (a, b) { return a.localeCompare(b, 'id'); });
           if (salesFilter && salesFilter.options.length <= 1) salesOptions.forEach(function (name) { var option = document.createElement('option'); option.value = name; option.textContent = name; salesFilter.appendChild(option); });
@@ -1856,7 +1848,7 @@
       // Real Export Engine
       function getFilteredInvoicesForExport() {
         var all = FADE_ENGINE.filterByScope(FADE_STORE.getInvoices(), session.role, session.salesName, 'all');
-        var pContext = FADE_ENGINE.resolvePeriod(currentPeriod, currentMode, '2026-11-22', customStartDate, customEndDate);
+        var pContext = FADE_ENGINE.resolvePeriod(currentPeriod, currentMode, '2026-11-30', customStartDate, customEndDate);
         var searchEl = document.getElementById('invoiceSearchInput');
         var statusEl = document.getElementById('invoiceStatusFilter');
         var search = searchEl ? searchEl.value.toLowerCase().trim() : '';
@@ -1924,7 +1916,7 @@
           selectedSales: invoiceSalesFilter,
           mode: currentMode,
           periode: currentPeriod,
-          snapshot: '2026-11-22',
+          snapshot: '2026-11-30',
           startDate: customStartDate,
           endDate: customEndDate
         });
@@ -2119,8 +2111,8 @@
           } else if (preset === 'ytd') {
             currentMode = 'ytd';
             customStartDate = '2026-01-01';
-            customEndDate = '2026-11-22';
-            filterDateLabel.textContent = '01 Jan – 22 Nov 2026';
+            customEndDate = '2026-11-30';
+            filterDateLabel.textContent = '01 Jan – 30 Nov 2026';
           }
           document.getElementById('customStartDate').value = customStartDate;
           document.getElementById('customEndDate').value = customEndDate;
@@ -2161,23 +2153,32 @@
           selectedSales: currentSalesFilter,
           mode: currentMode,
           periode: currentPeriod,
-          snapshot: '2026-11-22',
+          snapshot: '2026-11-30',
           startDate: customStartDate,
           endDate: customEndDate
         });
 
-        var achText = summary.achievement != null ? summary.achievement.toFixed(1) + '%' : 'N/A';
-        document.getElementById('kpiAchievementVal').textContent = achText;
-        document.getElementById('kpiAchievementBar').style.width = Math.min(100, summary.achievement || 0) + '%';
-        var targetSummaryText = summary.target == null
-          ? (summary.targetStatus === 'incomplete' ? 'target belum ditetapkan untuk sebagian Sales' : 'target belum ditetapkan')
-          : 'target ' + summary.target.toLocaleString('id-ID') + ' pcs';
-        document.getElementById('kpiAchievementSub').textContent = 'Realisasi ' + summary.totalQty.toLocaleString('id-ID') + ' pcs · ' + targetSummaryText;
+        var combinedAchievement = FADE_ENGINE.averageAchievement(summary.achievement, summary.collectionAchievement);
+        document.getElementById('kpiAchievementVal').textContent = combinedAchievement == null ? 'Belum tersedia' : combinedAchievement.toFixed(1) + '%';
+        document.getElementById('kpiAchievementBar').style.width = Math.min(100, combinedAchievement || 0) + '%';
+        document.getElementById('kpiSalesAchievementLine').textContent = summary.achievement == null
+          ? 'Achievement Penjualan belum tersedia'
+          : 'Achievement Penjualan ' + summary.achievement.toFixed(1) + '%';
+        document.getElementById('kpiCollectionAchievementLine').textContent = summary.collectionAchievement == null
+          ? 'Achievement Collection belum tersedia · target belum ada di master'
+          : 'Achievement Collection ' + summary.collectionAchievement.toFixed(1) + '%';
 
-        document.getElementById('kpiQtyVal').textContent = summary.totalQty.toLocaleString('id-ID') + ' pcs';
+        var qtyTargetText = summary.target == null ? '—' : summary.target.toLocaleString('id-ID');
+        document.getElementById('kpiQtyVal').textContent = summary.totalQty.toLocaleString('id-ID') + ' / ' + qtyTargetText + ' pcs';
+        document.getElementById('kpiSalesAchievementText').textContent = summary.achievement == null
+          ? 'Achievement Penjualan belum tersedia'
+          : 'Achievement Penjualan ' + summary.achievement.toFixed(1) + '%';
+        document.getElementById('kpiCollectionAchievementText').textContent = summary.collectionAchievement == null
+          ? 'Achievement Collection belum tersedia · target belum ada di master'
+          : 'Achievement Collection ' + summary.collectionAchievement.toFixed(1) + '%';
         document.getElementById('kpiRevenueVal').textContent = 'Rp ' + summary.revenue.toLocaleString('id-ID');
         var orderEmptyNote = document.getElementById('kpiOrderEmptyNote');
-        var orderPeriod = FADE_ENGINE.resolvePeriod(currentPeriod, currentMode, '2026-11-22', customStartDate, customEndDate);
+        var orderPeriod = FADE_ENGINE.resolvePeriod(currentPeriod, currentMode, '2026-11-30', customStartDate, customEndDate);
         var scopedOrders = FADE_ENGINE.filterByAttribution(invoices, 'order', session.role, session.salesName, currentSalesFilter);
         var hasOrdersInPeriod = scopedOrders.some(function (invoice) {
           var date = invoice.invoice_date || invoice.date || invoice.tanggal || invoice.d;
@@ -2211,9 +2212,6 @@
         } else {
           document.getElementById('kpiBelumJatuhTempoSub').textContent = 'Tempo: Rp ' + summary.belumJatuhTempo.toLocaleString('id-ID');
         }
-
-        document.getElementById('kpiInvoicesVal').textContent = summary.currentPicInvoicePortfolioCount.toLocaleString('id-ID') + ' Invoice';
-        document.getElementById('kpiInvoicesSub').textContent = 'PIC sekarang per ' + formatShortIdDate(summary.portfolioAsOf) + ': ' + summary.currentPicPortfolioQty.toLocaleString('id-ID') + ' pcs · sendiri ' + summary.currentPicPortfolioOwnOrderCount.toLocaleString('id-ID') + ' invoice/' + summary.currentPicPortfolioOwnOrderQty.toLocaleString('id-ID') + ' pcs · dari PIC lain ' + summary.currentPicPortfolioOtherOrderCount.toLocaleString('id-ID') + ' invoice/' + summary.currentPicPortfolioOtherOrderQty.toLocaleString('id-ID') + ' pcs';
 
         renderAdminAnalytics(summary, invoices);
         if (session.role === 'admin' || session.role === 'sales_manager') {
@@ -2278,7 +2276,7 @@
         if (!container) return;
 
         var allInvs = FADE_ENGINE.filterByScope(invoices || FADE_STORE.getInvoices() || [], session.role, session.salesName, currentSalesFilter);
-        var pContext = FADE_ENGINE.resolvePeriod(currentPeriod, currentMode, '2026-11-22', customStartDate, customEndDate);
+        var pContext = FADE_ENGINE.resolvePeriod(currentPeriod, currentMode, '2026-11-30', customStartDate, customEndDate);
         var criticalList = [];
 
         allInvs.forEach(function (inv) {
@@ -2375,7 +2373,7 @@
           metric: activeCompMetric,
           mode: currentMode,
           periode: currentPeriod,
-          snapshot: '2026-11-22',
+          snapshot: '2026-11-30',
           startDate: customStartDate,
           endDate: customEndDate
         });
@@ -2472,7 +2470,7 @@
       function renderInvoicesTable() {
         invoicePageSize = window.innerWidth < 1280 ? 10 : 25;
         var filtered = getFilteredInvoicesForExport();
-        var pContext = FADE_ENGINE.resolvePeriod(currentPeriod, currentMode, '2026-11-22', customStartDate, customEndDate);
+        var pContext = FADE_ENGINE.resolvePeriod(currentPeriod, currentMode, '2026-11-30', customStartDate, customEndDate);
         var totalCount = filtered.length;
         var totalPages = Math.max(1, Math.ceil(totalCount / invoicePageSize));
         if (invoicePage > totalPages) invoicePage = totalPages;
@@ -2745,7 +2743,7 @@
           document.getElementById('invoiceFormTitle').textContent = 'Edit Invoice · ' + invoiceId;
           idInput.value = invoiceId;
           idInput.readOnly = true;
-          document.getElementById('formInvoiceDate').value = inv.date || inv.invoice_date || '2026-11-22';
+          document.getElementById('formInvoiceDate').value = inv.date || inv.invoice_date || '2026-11-30';
           document.getElementById('formStoreName').value = inv.storeName || inv.store_name || '';
           document.getElementById('formSalesName').value = inv.salesName || inv.sales_name || '';
 
@@ -2784,7 +2782,7 @@
           document.getElementById('invoiceFormTitle').textContent = 'Tambah Invoice Baru';
           idInput.value = FADE_STORE.generateNextInvoiceId();
           idInput.readOnly = false;
-          document.getElementById('formInvoiceDate').value = '2026-11-22';
+          document.getElementById('formInvoiceDate').value = '2026-11-30';
           document.getElementById('formStoreName').value = '';
           qtyInput.value = 10;
           priceInput.value = 145000;
@@ -2848,7 +2846,7 @@
             inv.invoice_total_idr = inv.invoiceTotal;
           }
 
-          var evalSt = FADE_ENGINE.evaluateInvoiceState(inv, '2026-11-22');
+          var evalSt = FADE_ENGINE.evaluateInvoiceState(inv, '2026-11-30');
           inv.outstanding = evalSt.sisa;
           inv.status = evalSt.status === 'Lunas' ? 'PAID' : (evalSt.hariTerlambat ? 'OVERDUE' : 'UNPAID');
 
@@ -2892,11 +2890,17 @@
       var paymentModalBackdrop = document.getElementById('paymentModalBackdrop');
       var activePayRemaining = 0;
 
+      function getTodayLocalIso() {
+        var now = new Date();
+        var offset = now.getTimezoneOffset();
+        return new Date(now.getTime() - offset * 60000).toISOString().slice(0, 10);
+      }
+
       function openPaymentModal(invoiceId, triggerEl) {
         lockBodyScroll(triggerEl);
         var inv = FADE_STORE.getInvoices().find(function (i) { return (i.id || i.invoice_id) === invoiceId; });
         if (!inv) return;
-        var st = FADE_ENGINE.evaluateInvoiceState(inv, '2026-11-22');
+        var st = FADE_ENGINE.evaluateInvoiceState(inv, '2026-11-30');
         activePayRemaining = st.sisa;
         document.getElementById('payInvoiceId').value = invoiceId;
         document.getElementById('payModalInvLabel').textContent = invoiceId;
@@ -2904,7 +2908,7 @@
         document.getElementById('payModalRemainingLabel').textContent = 'Rp ' + activePayRemaining.toLocaleString('id-ID');
         document.getElementById('payAmountInput').value = activePayRemaining;
         document.getElementById('payAmountInput').max = activePayRemaining;
-        document.getElementById('payDateInput').value = '2026-11-22';
+        document.getElementById('payDateInput').value = getTodayLocalIso();
         paymentModalBackdrop.classList.remove('hidden');
       }
 
@@ -2927,7 +2931,7 @@
         }
         var id = document.getElementById('payInvoiceId').value;
         var amt = Number(document.getElementById('payAmountInput').value || 0);
-        var dt = document.getElementById('payDateInput').value || '2026-11-22';
+        var dt = document.getElementById('payDateInput').value || getTodayLocalIso();
         FADE_STORE.recordPayment(id, amt, dt);
         try {
           await FADE_STORE.waitForPendingWrites();
@@ -3793,7 +3797,7 @@
         if (hash === 'dashboard') {
           currentMode = 'bulan';
           customStartDate = '2026-11-01';
-          customEndDate = '2026-11-22';
+          customEndDate = '2026-11-30';
           if (pageTitle) pageTitle.textContent = session.role === 'admin' ? 'Dashboard Admin' : 'Dashboard Sales Manager';
           if (headerToolbar) headerToolbar.classList.remove('hidden');
           if (headerToolbar) { headerToolbar.classList.add('grid-cols-2'); headerToolbar.classList.remove('grid-cols-1'); }
@@ -3806,7 +3810,7 @@
         } else if (hash === 'ytd') {
           currentMode = 'ytd';
           customStartDate = '2026-01-01';
-          customEndDate = '2026-11-22';
+          customEndDate = '2026-11-30';
           if (pageTitle) pageTitle.textContent = session.role === 'admin' ? 'Dashboard Admin' : 'Dashboard Sales Manager';
           if (headerToolbar) headerToolbar.classList.remove('hidden');
           if (headerToolbar) { headerToolbar.classList.add('grid-cols-2'); headerToolbar.classList.remove('grid-cols-1'); }
@@ -3883,15 +3887,15 @@
           tabIndicatorBulanan.classList.remove('hidden');
           tabModeYTD.className = 'relative flex-1 lg:flex-initial min-h-[44px] lg:min-h-0 h-full px-3 py-1 rounded-lg text-text-secondary hover:text-text-primary font-semibold text-xs transition-colors flex items-center justify-center gap-1';
           tabIndicatorYTD.classList.add('hidden');
-          statusBadgeText.textContent = 'November 2026 · Data per 22/11/2026';
+          statusBadgeText.textContent = 'November 2026 · Data per 30/11/2026';
           if (filterDateLabel) filterDateLabel.textContent = '01 Nov – 30 Nov 2026';
         } else if (currentMode === 'ytd') {
           tabModeYTD.className = 'relative flex-1 lg:flex-initial min-h-[44px] lg:min-h-0 h-full px-3 py-1 rounded-lg bg-surface-1 md:bg-surface-2 text-text-primary font-semibold text-xs transition-colors flex items-center justify-center gap-1';
           tabIndicatorYTD.classList.remove('hidden');
           tabModeBulanan.className = 'relative flex-1 lg:flex-initial min-h-[44px] lg:min-h-0 h-full px-3 py-1 rounded-lg text-text-secondary hover:text-text-primary font-semibold text-xs transition-colors flex items-center justify-center gap-1';
           tabIndicatorBulanan.classList.add('hidden');
-          statusBadgeText.textContent = 'YTD 2026 (01 Jan – 22 Nov 2026)';
-          if (filterDateLabel) filterDateLabel.textContent = '01 Jan – 22 Nov 2026';
+          statusBadgeText.textContent = 'YTD 2026 (01 Jan – 30 Nov 2026)';
+          if (filterDateLabel) filterDateLabel.textContent = '01 Jan – 30 Nov 2026';
         } else {
           tabModeBulanan.className = 'relative flex-1 lg:flex-initial min-h-[44px] lg:min-h-0 h-full px-3 py-1 rounded-lg text-text-secondary hover:text-text-primary font-semibold text-xs transition-colors flex items-center justify-center gap-1';
           tabIndicatorBulanan.classList.add('hidden');
@@ -3920,7 +3924,7 @@
           } else if (route === 'ytd') {
             currentMode = 'ytd';
             customStartDate = '2026-01-01';
-            customEndDate = '2026-11-22';
+            customEndDate = '2026-11-30';
             updatePeriodTabs();
             if (window.location.hash === '#ytd') {
               renderAll();
@@ -3945,7 +3949,7 @@
           } else if (route === 'ytd') {
             currentMode = 'ytd';
             customStartDate = '2026-01-01';
-            customEndDate = '2026-11-22';
+            customEndDate = '2026-11-30';
             updatePeriodTabs();
             if (window.location.hash === '#ytd') {
               renderAll();
@@ -3957,7 +3961,7 @@
       tabModeBulanan.addEventListener('click', function () {
         currentMode = 'bulan';
         customStartDate = '2026-11-01';
-        customEndDate = '2026-11-22';
+        customEndDate = '2026-11-30';
         filterDateLabel.textContent = '01 Nov – 30 Nov 2026';
         if (window.location.hash !== '#dashboard') {
           window.location.hash = '#dashboard';
@@ -3969,8 +3973,8 @@
       tabModeYTD.addEventListener('click', function () {
         currentMode = 'ytd';
         customStartDate = '2026-01-01';
-        customEndDate = '2026-11-22';
-        filterDateLabel.textContent = '01 Jan – 22 Nov 2026';
+        customEndDate = '2026-11-30';
+        filterDateLabel.textContent = '01 Jan – 30 Nov 2026';
         if (window.location.hash !== '#ytd') {
           window.location.hash = '#ytd';
         } else {
@@ -4023,7 +4027,7 @@
         document.getElementById('invoiceSalesFilter').value = 'all';
         invoiceSalesFilter = 'all';
         document.getElementById('invoiceStatusFilter').value = 'all';
-        var period = FADE_ENGINE.resolvePeriod(currentPeriod, currentMode, '2026-11-22', customStartDate, customEndDate);
+        var period = FADE_ENGINE.resolvePeriod(currentPeriod, currentMode, '2026-11-30', customStartDate, customEndDate);
         document.getElementById('invoiceStartDate').value = period.dari;
         document.getElementById('invoiceEndDate').value = period.sampai;
         invoiceRangeStart = period.dari;
@@ -4133,7 +4137,7 @@
         if (!renderOnly && drawer.classList.contains('hidden')) drawerOpener = document.activeElement;
         document.getElementById('kpiStoreDirectoryBtn').classList.add('hidden');
         var store = inv.store_name || inv.storeName || '-';
-        var state = FADE_ENGINE.evaluateInvoiceState(inv, '2026-11-22');
+        var state = FADE_ENGINE.evaluateInvoiceState(inv, '2026-11-30');
         var paid = Number(inv.paid_total_idr != null ? inv.paid_total_idr : (inv.paidTotal || 0));
         var qty = Number(inv.qty || 0);
         var dueDate = inv.due_date || inv.dueDate || '-';
@@ -4235,7 +4239,7 @@
           else section.classList.add('flex', 'flex-col', 'gap-3');
           mount.appendChild(section);
         });
-        var state = FADE_ENGINE.evaluateInvoiceState(invoice, '2026-11-22');
+        var state = FADE_ENGINE.evaluateInvoiceState(invoice, '2026-11-30');
         var currentId = invoice.id || invoice.invoice_id || invoiceId;
         document.getElementById('adminInvoiceDetailId').textContent = currentId;
         document.getElementById('adminInvoiceDetailStore').textContent = invoice.store_name || invoice.storeName || 'Toko tidak diketahui';
@@ -4256,7 +4260,7 @@
         drawer.classList.remove('hidden');
         setTimeout(function () { drawer.classList.remove('translate-x-full'); }, 10);
 
-        var pContext = FADE_ENGINE.resolvePeriod(currentPeriod, currentMode, '2026-11-22', customStartDate, customEndDate);
+        var pContext = FADE_ENGINE.resolvePeriod(currentPeriod, currentMode, '2026-11-30', customStartDate, customEndDate);
         var allInvoices = FADE_STORE.getInvoices();
         var invoices = kpiType === 'pembayaran'
           ? allInvoices
@@ -4275,14 +4279,14 @@
           scopedCollectionPaymentBasis: FADE_STORE.getScopedCollectionPaymentBasis(),
           mode: currentMode,
           periode: currentPeriod,
-          snapshot: '2026-11-22',
+          snapshot: '2026-11-30',
           startDate: customStartDate,
           endDate: customEndDate
         }) : null;
         drawerContent.innerHTML = '';
 
         if (kpiType === 'outstanding') {
-          var portfolioAsOf = '2026-11-22';
+          var portfolioAsOf = '2026-11-30';
           var activeOutstandingFilter = ['overdue', 'upcoming'].indexOf(outstandingFilter) !== -1 ? outstandingFilter : 'all';
           var outstandingTitles = { all: 'Rincian Invoice Outstanding', overdue: 'Piutang Jatuh Tempo · Siap Ditagih', upcoming: 'Piutang Tempo Berjalan' };
           drawerTitle.textContent = outstandingTitles[activeOutstandingFilter];
@@ -4334,7 +4338,7 @@
         } else {
           var metricTitles = {
             achievement: 'Rincian Achievement & Target', qty: 'Rincian QTY Penjualan',
-            revenue: 'Rincian Nilai Invoice', pembayaran: 'Rincian Pembayaran Masuk', invoices: 'Rincian Invoice & Outlet'
+            revenue: 'Rincian Nilai Invoice', pembayaran: 'Rincian Collection', invoices: 'Rincian Invoice & Outlet'
           };
           var paymentGroupLabels = { own: 'Order sendiri', handover: 'Hasil limpahan', unknown: 'Belum terpetakan' };
           drawerTitle.textContent = (metricTitles[kpiType] || 'Rincian Transaksi') + (kpiType === 'pembayaran' && activePaymentGroup !== 'all' ? ' · ' + paymentGroupLabels[activePaymentGroup] : '');
@@ -4356,7 +4360,7 @@
                 });
               })
             : kpiType === 'invoices'
-              ? invoices.filter(function (i) { return (i.invoice_date || i.date || '') <= '2026-11-22'; })
+              ? invoices.filter(function (i) { return (i.invoice_date || i.date || '') <= '2026-11-30'; })
               : invoices.filter(function (i) {
             var d = i.invoice_date || i.date || '';
             return d >= pContext.dari && d <= pContext.sampai;
@@ -4368,7 +4372,7 @@
                 ? 'Ringkasan per invoice dengan tanggal bayar terakhir pada periode ' + pContext.label + ' · ' + metricRows.length + ' invoice'
                 : 'Data pembayaran belum tersedia pada sumber master.'))
             : (kpiType === 'invoices'
-              ? 'Portofolio PIC sekarang per 22 Nov 2026 · ' + metricRows.length + ' invoice'
+              ? 'Portofolio PIC sekarang per 30 Nov 2026 · ' + metricRows.length + ' invoice'
               : 'Invoice pembentuk metrik pada periode ' + pContext.label + ' · ' + metricRows.length + ' invoice');
           if (kpiType === 'pembayaran' && activePaymentGroup !== 'all') {
             drawerSubtitle.textContent += ' · ' + paymentGroupLabels[activePaymentGroup] + ': Rp ' + drawerSummary.paymentOriginTotals[activePaymentGroup].toLocaleString('id-ID');
@@ -4446,7 +4450,7 @@
         kpiDrawerReturnState = null;
         document.getElementById('kpiStoreDirectoryBtn').classList.add('hidden');
         drawerBackBtn.setAttribute('aria-label', 'Kembali ke dashboard');
-        var pContext = FADE_ENGINE.resolvePeriod(currentPeriod, currentMode, '2026-11-22', customStartDate, customEndDate);
+        var pContext = FADE_ENGINE.resolvePeriod(currentPeriod, currentMode, '2026-11-30', customStartDate, customEndDate);
         var allInvoices = FADE_STORE.getInvoices();
         var summary = FADE_ENGINE.calculateSummary(allInvoices, FADE_STORE.getTargets(), {
           role: session.role,
@@ -4458,7 +4462,7 @@
           selectedSales: salesName,
           mode: currentMode,
           periode: currentPeriod,
-          snapshot: '2026-11-22',
+          snapshot: '2026-11-30',
           startDate: customStartDate,
           endDate: customEndDate
         });
@@ -4540,7 +4544,7 @@
       }
 
       function openStoreDirectory() {
-        var pContext = FADE_ENGINE.resolvePeriod(currentPeriod, currentMode, '2026-11-22', customStartDate, customEndDate);
+        var pContext = FADE_ENGINE.resolvePeriod(currentPeriod, currentMode, '2026-11-30', customStartDate, customEndDate);
         var allInvoices = FADE_ENGINE.filterByScope(FADE_STORE.getInvoices(), session.role, session.salesName, currentSalesFilter);
         var periodInvoices = allInvoices.filter(function (invoice) {
           var date = invoice.invoice_date || invoice.date || '';
@@ -4598,7 +4602,7 @@
         }
         var invoice = FADE_STORE.getInvoices().find(function (item) { return (item.id || item.invoice_id) === invoiceId; });
         if (!invoice) return;
-        var state = FADE_ENGINE.evaluateInvoiceState(invoice, '2026-11-22');
+        var state = FADE_ENGINE.evaluateInvoiceState(invoice, '2026-11-30');
         var pic = getInvoicePicHandover(invoice);
         drawerTitle.textContent = 'Ringkasan Invoice';
         drawerSubtitle.textContent = invoiceId + ' · ' + (invoice.store_name || invoice.storeName || '-');
@@ -4670,7 +4674,7 @@
         else card.tabIndex = 0;
         card.classList.add('focus-visible:outline', 'focus-visible:outline-2', 'focus-visible:outline-accent', 'active:scale-[.99]', 'active:border-accent/50', 'focus-within:border-accent/50');
         card.setAttribute('role', card.getAttribute('data-kpi') === 'outstanding' || card.getAttribute('data-kpi') === 'pembayaran' ? 'group' : 'button');
-        card.setAttribute('aria-label', card.getAttribute('data-kpi') === 'pembayaran' ? 'Pembayaran Masuk' : 'Buka rincian ' + (card.querySelector('span') ? card.querySelector('span').textContent.trim() : 'metrik dashboard'));
+        card.setAttribute('aria-label', card.getAttribute('data-kpi') === 'pembayaran' ? 'Collection' : 'Buka rincian ' + (card.querySelector('span') ? card.querySelector('span').textContent.trim() : 'metrik dashboard'));
         card.addEventListener('click', function () { openDrawer(card.getAttribute('data-kpi')); });
         card.addEventListener('keydown', function (event) {
           if (event.target === card && (event.key === 'Enter' || event.key === ' ')) {

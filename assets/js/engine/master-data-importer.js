@@ -8,6 +8,7 @@
 
   function normalizeName(value) {
     var name = String(value == null ? '' : value).trim().replace(/\s+/g, ' ');
+    if (name.toLocaleLowerCase('id-ID') === 'rudin' || name.toLocaleLowerCase('id-ID') === 'sales_rudin') name = 'Nurdin';
     if (name.toLocaleLowerCase('id-ID') === 'roland') name = 'Ronald';
     if (name.toLocaleLowerCase('id-ID') === 'sales_roland') name = 'sales_ronald';
     return name.toLocaleLowerCase('id-ID');
@@ -17,13 +18,12 @@
     aru: 'SLS-ARU', ismail: 'SLS-ISM', nurdin: 'SLS-NUR', niko: 'SLS-NIK',
     dimas: 'SLS-DIM', aryo: 'SLS-ARY', risma: 'SLS-RIS', ronald: 'SLS-ROL',
     roland: 'SLS-ROL', akim: 'SLS-AKI', aldy: 'SLS-ALD', mey: 'SLS-MEY',
-    rudin: 'SLS-RUD', 'sales bandung (tba)': 'SLS-TBA'
+    'sales bandung (tba)': 'SLS-TBA'
   };
   var KNOWN_SALES_USERNAMES = {
     aru: 'sm_fade', ismail: 'sales_ismail', nurdin: 'sales_nurdin', niko: 'sales_niko',
     dimas: 'sales_dimas', aryo: 'sales_aryo', risma: 'sales_risma', ronald: 'sales_ronald',
-    roland: 'sales_ronald', akim: 'sales_akim', aldy: 'sales_aldy', mey: 'sales_mey',
-    rudin: 'sales_rudin'
+    roland: 'sales_ronald', akim: 'sales_akim', aldy: 'sales_aldy', mey: 'sales_mey'
   };
   var HISTORICAL_SALES = new Set(['ismail', 'dimas', 'aryo', 'risma', 'mey']);
 
@@ -45,6 +45,7 @@
     });
     (salesList || []).forEach(function (sales) {
       if (!sales || !sales.id) return;
+      if (String(sales.id).trim().toUpperCase() === 'SLS-RUD') return;
       [sales.name, sales.salesName, sales.username].forEach(function (name) {
         var key = normalizeName(name);
         if (!key) return;
@@ -66,7 +67,7 @@
       var name = String(value == null ? '' : value).trim().replace(/\s+/g, ' ');
       var key = normalizeName(name);
       if (!key || key === 'no sales') return;
-      names.set(key, key === 'roland' ? 'Ronald' : name);
+      names.set(key, key === 'roland' ? 'Ronald' : (key === 'nurdin' ? 'Nurdin' : name));
     }
     function collect(sheetName, required, fields) {
       var rows = workbookRows && workbookRows[sheetName];

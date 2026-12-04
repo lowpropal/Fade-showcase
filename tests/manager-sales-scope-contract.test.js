@@ -8,16 +8,22 @@ const root = path.join(__dirname, '..');
 const migrationPath = path.join(root, 'supabase/migrations/202612030006_fade_manager_sales_scope.sql');
 const rosterMigrationPath = path.join(root, 'supabase/migrations/202612040008_correct_aru_roster_and_bound_consignment_rls.sql');
 const attributionGuardMigrationPath = path.join(root, 'supabase/migrations/202612040009_ignore_sales_mapping_metadata_in_rls.sql');
+const aruScopeMigrationPath = path.join(root, 'supabase/migrations/202612040011_include_aru_manager_scope_and_remove_rudin_typo.sql');
+const salesTypeMigrationPath = path.join(root, 'supabase/migrations/202612040012_ignore_sales_type_metadata_in_rls.sql');
 const importer = fs.readFileSync(path.join(root, 'assets/js/engine/master-data-importer.js'), 'utf8');
 assert.ok(fs.existsSync(migrationPath), 'the Manager/Sales RLS scope migration must be present');
 assert.ok(fs.existsSync(rosterMigrationPath), 'the corrected Aru roster migration must be present');
 assert.ok(fs.existsSync(attributionGuardMigrationPath), 'the attribution metadata guard migration must be present');
+assert.ok(fs.existsSync(aruScopeMigrationPath), 'the Aru Manager scope and Rudin typo cleanup migration must be present');
+assert.ok(fs.existsSync(salesTypeMigrationPath), 'Sales Type metadata must not block valid target rows');
 const sql = fs.readFileSync(migrationPath, 'utf8');
 const rosterSql = fs.readFileSync(rosterMigrationPath, 'utf8');
 const attributionGuardSql = fs.readFileSync(attributionGuardMigrationPath, 'utf8');
+const aruScopeSql = fs.readFileSync(aruScopeMigrationPath, 'utf8');
+const salesTypeSql = fs.readFileSync(salesTypeMigrationPath, 'utf8');
 
-assert.match(importer, /rudin\s*:\s*'SLS-RUD'/i, 'Rudin must have a stable Sales ID');
-assert.match(importer, /rudin\s*:\s*'sales_rudin'/i, 'Rudin must retain the canonical Sales username');
+assert.match(importer, /sales_rudin.*nurdin|rudin.*nurdin/i, 'a Rudin typo must canonicalize to Nurdin');
+assert.doesNotMatch(importer, /rudin\s*:\s*'SLS-RUD'/i, 'Rudin must not be provisioned as a separate Sales identity');
 assert.match(importer, /nurdin\s*:\s*'SLS-NUR'/i, 'Nurdin must keep the ID used by the team roster and existing data');
 
 assert.match(rosterSql, /function public\.fade_is_aru_active_sales_id\(candidate_id text\)[\s\S]*?is_active[\s\S]*?aldy[\s\S]*?akim[\s\S]*?niko[\s\S]*?nurdin[\s\S]*?ronald/i,
@@ -26,10 +32,10 @@ assert.match(rosterSql, /SLS-ALD[\s\S]*SLS-AKI[\s\S]*SLS-NIK[\s\S]*SLS-NUR[\s\S]
   'Manager eligibility must be anchored to Aldy, Akim, Niko, Nurdin, and Ronald stable IDs');
 const finalIdScope = rosterSql.match(/function public\.fade_is_aru_active_sales_id\(candidate_id text\)[\s\S]*?\$\$;/i)?.[0] || '';
 assert.doesNotMatch(finalIdScope, /SLS-RUD|rudin/i,
-  'new Sales Rudin must not be included in Manager Aru access');
+  'the Rudin typo account must not be included in Manager Aru access');
 const rosterSeed = sql.match(/insert into public\.fade_sales[\s\S]*?on conflict \(id\) do nothing;/i)?.[0] || '';
 assert.match(rosterSeed, /'SLS-RUD'[\s\S]*'Rudin'[\s\S]*'sales_rudin'[\s\S]*true/i,
-  'the earlier migration must preserve the separate Rudin Sales account without overwriting an existing row');
+  'the historical migration seeding Rudin remains documented for the cleanup migration');
 assert.match(sql, /function public\.fade_sales_attribution_is_current\(candidate_name text\)[\s\S]*?count\(\*\) = 1[\s\S]*?fade_current_sales_id/i,
   'name-based Sales order attribution must resolve uniquely to the signed-in stable Sales ID');
 assert.match(sql, /function public\.fade_manager_can_read_active_sales_data\(candidate_sales_id text, source_data jsonb\)[\s\S]*?fade_is_aru_active_sales_id[\s\S]*?jsonb_each_text[\s\S]*?fade_is_aru_active_sales_name/i,
@@ -54,6 +60,20 @@ assert.match(correctedManagerGuard, /where lower\(field\.key\)\s*~\s*'\(sales\|p
   'Manager RLS must ignore salesMappingStatus metadata instead of treating it as a Sales name');
 assert.match(correctedSalesGuard, /where lower\(field\.key\)\s*~\s*'\(sales\|pic\)'\s+and lower\(field\.key\)\s*<>\s*'salesmappingstatus'/i,
   'Sales RLS must ignore salesMappingStatus metadata instead of treating it as a Sales name');
+const aruIdGuard = aruScopeSql.match(/function public\.fade_is_aru_active_sales_id\(candidate_id text\)[\s\S]*?\$\$;/i)?.[0] || '';
+const aruNameGuard = aruScopeSql.match(/function public\.fade_is_aru_active_sales_name\(candidate_name text\)[\s\S]*?\$\$;/i)?.[0] || '';
+const aruDataGuard = aruScopeSql.match(/function public\.fade_manager_can_read_active_sales_data\(candidate_sales_id text, source_data jsonb\)[\s\S]*?\$\$;/i)?.[0] || '';
+assert.match(aruIdGuard, /SLS-ARU[\s\S]*canonical_sales_name\(s\.name\) = 'aru'/i,
+  'Manager RLS must include Aru herself by stable ID');
+assert.match(aruNameGuard, /'aru'/i, 'Manager RLS must recognize Aru source-name attribution');
+assert.match(aruDataGuard, /SLS-ARU[\s\S]*SLS-ROL/i,
+  'Manager RLS must allow Aru plus the five active team IDs in row attribution');
+assert.match(aruScopeSql, /delete from public\.fade_sales\s+where id = 'SLS-RUD'/i,
+  'the typo-only Rudin roster row must be removed after checking for stable-ID transaction references');
+assert.match(salesTypeSql, /function public\.fade_manager_can_read_active_sales_data[\s\S]*?lower\(field\.key\) not in \('salesmappingstatus', 'salestype'\)/i,
+  'Manager RLS must ignore Sales Type metadata when validating team targets');
+assert.match(salesTypeSql, /function public\.fade_sales_can_read_own_sales_data[\s\S]*?lower\(field\.key\) not in \('salesmappingstatus', 'salestype'\)/i,
+  'Sales RLS must ignore Sales Type metadata when validating their own targets');
 assert.match(ownSalesDataGuard, /when\s+lower\(field\.key\)\s*~\s*'\(salesid\|sales_id\|picid\|pic_id\)\$'[\s\S]*?btrim\(field\.value\)\s*<>\s*public\.fade_current_sales_id\(\)/i,
   'Sales rows must reject embedded attribution IDs that belong to another account');
 assert.doesNotMatch(sql, /create\s+or\s+replace\s+function public\.fade_manager_can_read_invoice\(/i,
