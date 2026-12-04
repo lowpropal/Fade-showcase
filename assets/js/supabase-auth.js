@@ -138,11 +138,12 @@
   async function loadDataset() {
     var activeSession = root.FADE_STORE && root.FADE_STORE.getActiveSession ? root.FADE_STORE.getActiveSession() : null;
     var needsScopedCollection = activeSession && (activeSession.role === 'sales_manager' || activeSession.role === 'sales');
+    var needsScopedStoreList = needsScopedCollection;
     var results = await Promise.all([
       fetchAllRows(function () { return client.from('fade_invoices').select('*').order('invoice_date', { ascending: false }).order('id'); }),
       fetchAllRows(function () { return client.from('fade_targets').select('*').order('period').order('sales_id'); }),
       fetchAllRows(function () { return client.from('fade_sales').select('*').order('name').order('id'); }),
-      fetchAllRows(function () { return client.from('fade_stores').select('*').order('name').order('id'); }),
+      needsScopedStoreList ? Promise.resolve([]) : fetchAllRows(function () { return client.from('fade_stores').select('*').order('name').order('id'); }),
       fetchAllRows(function () { return client.from('fade_rewards').select('*').order('period', { ascending: false }).order('id'); }),
       fetchAllRows(function () { return client.from('fade_consignment_balances').select('*').order('store_name').order('sku'); }).catch(function (error) {
         if (error && (error.code === '42P01' || error.code === 'PGRST205')) return [];
