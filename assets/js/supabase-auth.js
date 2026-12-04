@@ -16,6 +16,7 @@
       signOut: async function () { root.FADE_STORE.clearSession(); },
       routeForRole: function (role) { return role === 'sales' ? './sales.html#dashboard' : './admin.html#dashboard'; },
       loadDataset: async function () { throw new Error('Data dashboard belum bisa dimuat.'); },
+      loadConsignmentBalances: async function () { throw new Error('Data Consignment belum bisa dimuat.'); },
       persistInvoices: async function () { throw new Error('Layanan penyimpanan belum tersedia.'); },
       persistMasterDataset: async function () { throw new Error('Impor master atomik belum tersedia.'); },
       persistPaymentLedger: async function () { throw new Error('Layanan ledger pembayaran belum tersedia.'); },
@@ -135,7 +136,33 @@
     }
   }
 
-  async function loadDataset() {
+  function mapConsignmentRows(rows) {
+    return rows.map(function (row) {
+      return Object.assign({}, row.data || {}, {
+        id: row.id,
+        clientId: row.client_id,
+        storeName: row.store_name,
+        salesName: String((row.data || {}).salesName || '').trim().toLocaleLowerCase('id-ID') === 'roland' ? 'Ronald' : ((row.data || {}).salesName || ''),
+        salesId: row.sales_id,
+        sku: row.sku,
+        productName: row.product_name,
+        qtyConsigned: Number(row.qty_consigned || 0),
+        qtyPaid: Number(row.qty_paid || 0),
+        qtyReturned: Number(row.qty_returned || 0),
+        qtyRemaining: Number(row.qty_remaining || 0),
+        remainingValue: Number(row.remaining_value || 0),
+        stockStatus: row.stock_status || ''
+      });
+    });
+  }
+
+  async function loadConsignmentBalances() {
+    var rows = await fetchAllRows(function () { return client.from('fade_consignment_balances').select('*').order('store_name').order('sku'); });
+    return mapConsignmentRows(rows);
+  }
+
+  async function loadDataset(options) {
+    options = options || {};
     var activeSession = root.FADE_STORE && root.FADE_STORE.getActiveSession ? root.FADE_STORE.getActiveSession() : null;
     var needsScopedCollection = activeSession && (activeSession.role === 'sales_manager' || activeSession.role === 'sales');
     var needsScopedStoreList = needsScopedCollection;
@@ -145,7 +172,7 @@
       fetchAllRows(function () { return client.from('fade_sales').select('*').order('name').order('id'); }),
       needsScopedStoreList ? Promise.resolve([]) : fetchAllRows(function () { return client.from('fade_stores').select('*').order('name').order('id'); }),
       fetchAllRows(function () { return client.from('fade_rewards').select('*').order('period', { ascending: false }).order('id'); }),
-      fetchAllRows(function () { return client.from('fade_consignment_balances').select('*').order('store_name').order('sku'); }).catch(function (error) {
+      options.deferConsignment ? Promise.resolve([]) : fetchAllRows(function () { return client.from('fade_consignment_balances').select('*').order('store_name').order('sku'); }).catch(function (error) {
         if (error && (error.code === '42P01' || error.code === 'PGRST205')) return [];
         throw error;
       }),
@@ -220,23 +247,7 @@
           totalReward: source.totalReward != null ? source.totalReward : (source.Total_Reward_IDR != null ? source.Total_Reward_IDR : source.total_reward_idr)
         });
       }),
-      consignment: results[5].map(function (row) {
-        return Object.assign({}, row.data || {}, {
-          id: row.id,
-          clientId: row.client_id,
-          storeName: row.store_name,
-          salesName: String((row.data || {}).salesName || '').trim().toLocaleLowerCase('id-ID') === 'roland' ? 'Ronald' : ((row.data || {}).salesName || ''),
-          salesId: row.sales_id,
-          sku: row.sku,
-          productName: row.product_name,
-          qtyConsigned: Number(row.qty_consigned || 0),
-          qtyPaid: Number(row.qty_paid || 0),
-          qtyReturned: Number(row.qty_returned || 0),
-          qtyRemaining: Number(row.qty_remaining || 0),
-          remainingValue: Number(row.remaining_value || 0),
-          stockStatus: row.stock_status || ''
-        });
-      }),
+      consignment: mapConsignmentRows(results[5]),
       paymentLedger: results[6].map(function (row) {
         var data = row.data || {};
         return Object.assign({}, data, {
@@ -612,6 +623,7 @@
     signOut: signOut,
     routeForRole: routeForRole,
     loadDataset: loadDataset,
+    loadConsignmentBalances: loadConsignmentBalances,
     loadUploadHistory: loadUploadHistory,
     persistUploadHistory: persistUploadHistory,
     deleteUploadHistory: deleteUploadHistory,

@@ -1234,7 +1234,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="./assets/js/fade-config.js?v=20261202d"></script>
   <script src="./assets/js/store.js?v=20261204a"></script>
-  <script src="./assets/js/supabase-auth.js?v=20261204a"></script>
+  <script src="./assets/js/supabase-auth.js?v=20261204c"></script>
   <script src="./assets/js/components/store-drawer.js?v=20261204a"></script>
   <script src="./assets/js/components/trend-chart.js?v=20261204a"></script>
   <script>
@@ -1252,13 +1252,14 @@
       }
       FADE_STORE.init();
       try {
-        FADE_STORE.hydrateFromBackend(await FADE_AUTH.loadDataset());
+        FADE_STORE.hydrateFromBackend(await FADE_AUTH.loadDataset({ deferConsignment: true }));
       } catch (error) {
         window.location.replace('./index.html?error=backend');
         return;
       }
 
       var urlParams = new URLSearchParams(window.location.search);
+      var consignmentLoadState = 'loading';
       if (urlParams.get('theme')) FADE_STORE.setTheme(urlParams.get('theme'));
 
       var DOCS_STORAGE_KEY = 'fade_sales_docs_v1';
@@ -3037,6 +3038,7 @@
           if (headerToolbar) headerToolbar.classList.add('hidden');
           viewConsignment.classList.remove('hidden');
           renderConsignment();
+          if (consignmentLoadState !== 'ready') document.getElementById('consignmentSummary').textContent = consignmentLoadState === 'loading' ? 'Memuat saldo Consignment…' : 'Saldo Consignment gagal dimuat. Muat ulang halaman.';
         } else if (hash === 'profile') {
           setActiveNavHighlight('profile');
           if (pageTitle) pageTitle.textContent = 'Profil Sales · ' + session.name;
@@ -3452,6 +3454,15 @@
       applyTheme(FADE_STORE.getTheme());
       handleRouting();
       document.body.style.visibility = 'visible';
+      FADE_AUTH.loadConsignmentBalances().then(function (rows) {
+        FADE_STORE.saveConsignmentBalances(rows, { skipBackend: true });
+        consignmentLoadState = 'ready';
+        if (window.location.hash === '#consignment') renderConsignment();
+      }).catch(function (error) {
+        console.warn('Consignment could not load', error);
+        consignmentLoadState = 'error';
+        if (window.location.hash === '#consignment') document.getElementById('consignmentSummary').textContent = 'Saldo Consignment gagal dimuat. Muat ulang halaman.';
+      });
 
       window._getInvoicePageSize = function () { return invoicePageSize; };
     })();
