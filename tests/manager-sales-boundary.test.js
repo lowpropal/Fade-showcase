@@ -5,6 +5,11 @@ const engine = require('../assets/js/engine/business-engine.js');
 
 const invoices = [
   {
+    id: 'ARU-OWN', date: '2026-11-04', salesName: 'Aru', salesHistoris: 'Aru',
+    salesSaatIni: 'Aru', salesKpiOrder: 'Aru', salesKpiPembayaran: 'Aru',
+    qty: 8, invoiceTotal: 800, paidTotal: 40, lastPaymentDate: '2026-11-04', paymentSnapshotAvailable: true
+  },
+  {
     id: 'HANDOVER-1', date: '2026-11-05', salesName: 'Ismail', salesHistoris: 'Ismail',
     salesSaatIni: 'Ismail', salesKpiOrder: 'Ismail', salesKpiPembayaran: 'Niko',
     qty: 7, invoiceTotal: 700, paidTotal: 100, lastPaymentDate: '2026-11-05', paymentSnapshotAvailable: true
@@ -33,16 +38,34 @@ const invoices = [
 
 assert.deepEqual(
   engine.filterByScope(invoices, 'sales_manager', null, 'all').map((invoice) => invoice.id),
-  ['TEAM-1', 'NURDIN-TEAM'],
-  'Manager general invoice views must exclude historic invoices even when the active team collects their payment'
+  ['ARU-OWN', 'TEAM-1', 'NURDIN-TEAM'],
+  'Manager general invoice views must include Aru and her five-person team while excluding historical owners'
 );
+assert.deepEqual(engine.getAruActiveSalesNames(), ['Aru', 'Aldy', 'Akim', 'Niko', 'Nurdin', 'Ronald']);
+assert.equal(engine.isAruActiveSalesName('Aru'), true, 'Aru is included in her own Manager dashboard scope');
 assert.equal(engine.isAruActiveSalesName('Nurdin'), true,
   'Nurdin is an active Aru team member');
 assert.equal(engine.isAruActiveSalesName('Rudin'), false,
   'new Sales Rudin is not part of Manager Aru scope');
+assert.equal(engine.averageAchievement(40, 60), 50,
+  'combined dashboard achievement is the mean of Sales and Collection achievement');
+assert.equal(engine.averageAchievement(40, null), null,
+  'combined achievement stays unavailable when the workbook has no Collection target');
+assert.equal(engine.isAruGeneralInvoice({
+  salesHistoris: 'Aldy', salesKpiOrder: 'Aldy', salesSaatIni: 'Aldy', salesId: 'SLS-RUD'
+}), false, 'Manager invoice filtering must reject an out-of-team stable Sales ID even when visible name fields are in-team');
+assert.equal(engine.isAruGeneralInvoice({
+  salesHistoris: 'Aldy', salesKpiOrder: 'Aldy', salesSaatIni: 'Aldy', picPerformance: 'Rudin'
+}), false, 'Manager invoice filtering must inspect all Sales/PIC attribution aliases like the database guard');
+assert.equal(engine.isAruGeneralInvoice({
+  salesHistoris: 'Nurdin', salesKpiOrder: 'Nurdin', salesSaatIni: 'Nurdin', salesMappingStatus: 'assigned'
+}), true, 'non-attribution mapping status metadata must not be mistaken for a Sales name');
+assert.equal(engine.isAruGeneralInvoice({
+  salesHistoris: 'Nurdin', salesKpiOrder: 'Nurdin', salesSaatIni: 'Nurdin', salesType: 'Aktif November'
+}), true, 'Sales type metadata must not be mistaken for transaction attribution');
 assert.deepEqual(
   engine.filterByAttribution(invoices, 'order', 'sales_manager', null, 'all').map((invoice) => invoice.id),
-  ['TEAM-1', 'NURDIN-TEAM'],
+  ['ARU-OWN', 'TEAM-1', 'NURDIN-TEAM'],
   'Manager sales and order metrics must exclude historical Sales attribution'
 );
 assert.deepEqual(
@@ -52,7 +75,7 @@ assert.deepEqual(
 );
 assert.deepEqual(
   engine.filterByAttribution(invoices, 'payment', 'sales_manager', null, 'all').map((invoice) => invoice.id),
-  ['HANDOVER-1', 'TEAM-1', 'NURDIN-TEAM'],
+  ['ARU-OWN', 'HANDOVER-1', 'TEAM-1', 'NURDIN-TEAM'],
   'Manager collection may include historic invoices only when an active Aru member is the payment owner'
 );
 assert.deepEqual(
@@ -66,14 +89,15 @@ const summary = engine.calculateSummary(invoices, {}, {
   scopedCollectionPaymentBasis: 'invoice_snapshot',
   scopedCollectionPayments: [
     { invoiceId: 'HANDOVER-1', storeName: 'Handover Shop', invoiceDate: '2026-11-05', date: '2026-11-05', amount: 100, salesName: 'Niko', originType: 'handover', sourceType: 'invoice_snapshot' },
-    { invoiceId: 'TEAM-1', storeName: 'Team Shop', invoiceDate: '2026-11-06', date: '2026-11-06', amount: 50, salesName: 'Aldy', originType: 'own', sourceType: 'invoice_snapshot' }
+    { invoiceId: 'TEAM-1', storeName: 'Team Shop', invoiceDate: '2026-11-06', date: '2026-11-06', amount: 50, salesName: 'Aldy', originType: 'own', sourceType: 'invoice_snapshot' },
+    { invoiceId: 'ARU-OWN', storeName: 'Aru Shop', invoiceDate: '2026-11-04', date: '2026-11-04', amount: 40, salesName: 'Aru', originType: 'own', sourceType: 'invoice_snapshot' }
   ]
 });
-assert.equal(summary.totalQty, 7, 'Manager sales KPI must count only active-team order attribution');
-assert.equal(summary.totalCurrentPicInvoicesInScope, 2, 'Manager general portfolio must include Nurdin and exclude historical-only invoices');
-assert.equal(summary.pembayaranMasuk, 150, 'Manager Collection must retain active-team paid invoices including handover');
+assert.equal(summary.totalQty, 15, 'Manager sales KPI must include Aru and active-team order attribution');
+assert.equal(summary.totalCurrentPicInvoicesInScope, 3, 'Manager general portfolio must include Aru and Nurdin while excluding historical-only invoices');
+assert.equal(summary.pembayaranMasuk, 190, 'Manager Collection must retain Aru and team payments including handover');
 assert.equal(summary.paymentOriginTotals.handover, 100, 'Manager Collection must identify handover payment totals');
-assert.equal(summary.paymentOriginTotals.own, 50, 'Manager Collection must identify own-order payments');
+assert.equal(summary.paymentOriginTotals.own, 90, 'Manager Collection must identify Aru and team own-order payments');
 assert.equal(summary.paymentTransactions.some((payment) => Object.hasOwn(payment, 'salesHistoris')), false,
   'Manager Collection rows must not include historical Sales attribution');
 assert.equal(summary.paymentTransactions.some((payment) => Object.hasOwn(payment, 'orderSalesName')), false,
@@ -119,8 +143,8 @@ const comparison = engine.calculateComparison(invoices, {}, {
 });
 assert.deepEqual(
   comparison.rows.map((row) => row.sales).sort(),
-  ['Aldy', 'Akim', 'Niko', 'Nurdin', 'Ronald'].sort(),
-  'Manager comparison must contain only the five named Aru members'
+  ['Aru', 'Aldy', 'Akim', 'Niko', 'Nurdin', 'Ronald'].sort(),
+  'Manager comparison must contain Aru and the five named team members'
 );
 assert.equal(comparison.rows.some((row) => ['Ismail', 'Mey'].includes(row.sales)), false,
   'Manager comparison must never expose historical Sales names');

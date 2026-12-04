@@ -30,7 +30,14 @@
     return canonicalSalesName(left).toLocaleLowerCase('id-ID') === canonicalSalesName(right).toLocaleLowerCase('id-ID');
   }
 
+  function averageAchievement(salesAchievement, collectionAchievement) {
+    if (salesAchievement == null || collectionAchievement == null ||
+        !isFinite(Number(salesAchievement)) || !isFinite(Number(collectionAchievement))) return null;
+    return +(((Number(salesAchievement) + Number(collectionAchievement)) / 2).toFixed(1));
+  }
+
   var ARU_ACTIVE_SALES = [
+    { name: 'Aru', id: 'SLS-ARU' },
     { name: 'Aldy', id: 'SLS-ALD' },
     { name: 'Akim', id: 'SLS-AKI' },
     { name: 'Niko', id: 'SLS-NIK' },
@@ -50,12 +57,20 @@
 
   function isAruGeneralInvoice(invoice) {
     invoice = invoice || {};
-    var attributions = [
-      invoice.salesHistoris || invoice.sales_historis || invoice.sales_lama,
-      invoice.salesKpiOrder || invoice.sales_kpi_order || invoice.salesKpi || invoice.sales_kpi,
-      invoice.salesSaatIni || invoice.sales_saat_ini || invoice.salesName || invoice.sales_name || invoice.sales || invoice.s
-    ].map(canonicalSalesName).filter(Boolean);
-    return attributions.length > 0 && attributions.every(isAruActiveSalesName);
+    var attributions = Object.keys(invoice).filter(function (key) {
+      return /(sales|pic)/i.test(key) && !['salesmappingstatus', 'salestype'].includes(key.toLowerCase());
+    }).map(function (key) {
+      var value = invoice[key];
+      var attribution = canonicalSalesName(value);
+      if (!attribution || attribution.toLocaleLowerCase('id-ID') === 'no sales') return null;
+
+      var normalizedKey = key.toLowerCase().replace(/[^a-z]/g, '');
+      if (normalizedKey.endsWith('salesid') || normalizedKey.endsWith('picid')) {
+        return Boolean(aruSalesNameForId(attribution));
+      }
+      return isAruActiveSalesName(attribution);
+    }).filter(function (allowed) { return allowed !== null; });
+    return attributions.length > 0 && attributions.every(Boolean);
   }
 
   // Invoice State calculation as of a specific date
@@ -115,7 +130,7 @@
 
   // Period Boundaries Resolver (Bulanan, YTD, or Custom Date Range)
   function resolvePeriod(periode, mode, snapshotCutoff, startDate, endDate) {
-    snapshotCutoff = snapshotCutoff || '2026-11-22';
+    snapshotCutoff = snapshotCutoff || '2026-11-30';
 
     if (mode === 'custom' && startDate && endDate) {
       var dari = startDate <= endDate ? startDate : endDate;
@@ -217,7 +232,7 @@
     var selectedSales = options.selectedSales || 'all';
     var mode = options.mode || 'bulan';
     var periode = options.periode || '2026-11';
-    var snapshot = options.snapshot || '2026-11-22';
+    var snapshot = options.snapshot || '2026-11-30';
 
     var pContext = resolvePeriod(periode, mode, snapshot, options.startDate, options.endDate);
     var currentPicInvoices = filterByScope(invoices, role, userSales, selectedSales);
@@ -639,6 +654,7 @@
     getOrderSalesName: getOrderSalesName,
     getPaymentSalesName: getPaymentSalesName,
     canonicalSalesName: canonicalSalesName,
+    averageAchievement: averageAchievement,
     isAruActiveSalesName: isAruActiveSalesName,
     getAruActiveSalesNames: function () { return ARU_ACTIVE_SALES.map(function (sales) { return sales.name; }); },
     isAruGeneralInvoice: isAruGeneralInvoice,

@@ -10,6 +10,14 @@ const importerSource = fs.readFileSync(path.join(__dirname, '../assets/js/engine
 const context = { console, Set, Map, Date, Math, Number, String, Array, Object, JSON, RegExp, FADE_VALIDATOR: validator };
 vm.runInNewContext(importerSource, context);
 
+const typoRoster = context.FADE_MASTER_IMPORTER.buildSalesRoster({
+  Invoice_Collection: [['Invoice_ID', 'Sales_KPI_Order'], ['INV-TYPO', 'Rudin']]
+}, [{ id: 'SLS-RUD', name: 'Rudin', username: 'sales_rudin' }, { id: 'SLS-NUR', name: 'Nurdin', username: 'sales_nurdin' }]);
+assert.equal(typoRoster.length, 1, 'Rudin typo must not create a second Sales identity');
+assert.deepEqual({ id: typoRoster[0].id, name: typoRoster[0].name, username: typoRoster[0].username },
+  { id: 'SLS-NUR', name: 'Nurdin', username: 'sales_nurdin' },
+  'Rudin typo rows must update the stable Nurdin account');
+
 const invoiceRows = [
   ['Invoice_ID', 'Tanggal_Invoice', 'Nama_Toko', 'Sales_KPI_Order', 'Sales_Saat_Ini (PIC saat ini)', 'QTY_PCS', 'Nilai_Invoice'],
   [' INV-1 ', '2026-11-03', 'Toko Satu', 'Aru', 'Aru', 2, 1000],
