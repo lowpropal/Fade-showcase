@@ -129,5 +129,10 @@ assert.match(sql, /grant execute on function public\.fade_scoped_collection_paym
 const authSource = fs.readFileSync(path.join(root, 'assets/js/supabase-auth.js'), 'utf8');
 assert.match(authSource, /needsScopedCollection[\s\S]*?Promise\.resolve\(\[\]\)[\s\S]*?client\.rpc\('fade_scoped_collection_payments'\)/i,
   'Manager and Sales clients must not fetch the raw ledger and must use the scoped Collection RPC');
+assert.match(authSource, /needsScopedStoreList\s*=\s*needsScopedCollection[\s\S]*?needsScopedStoreList\s*\?\s*Promise\.resolve\(\[\]\)\s*:\s*fetchAllRows\(function\s*\(\)\s*\{\s*return client\.from\('fade_stores'\)/i,
+  'Manager and Sales clients must avoid the slow stores policy query and keep Admin as the only full-store reader');
+const storeSource = fs.readFileSync(path.join(root, 'assets/js/store.js'), 'utf8');
+assert.match(storeSource, /function getUniqueStoreNames\(\)[\s\S]*?getStoresList\(\)[\s\S]*?getInvoices\(\)[\s\S]*?i\.storeName\s*\|\|\s*i\.store_name/i,
+  'Manager and Sales store-name filters must continue to use only names from their RLS-visible invoices');
 
 console.log('PASS: Manager and individual Sales RLS policies use scoped invoice and Collection access.');
